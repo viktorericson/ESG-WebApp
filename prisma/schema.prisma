@@ -34,6 +34,7 @@ model User {
   submissionsReviewed CompanySubmission[] @relation("ReviewedBy")
   adminActions        AdminLog[]
   impersonations      Session[]           @relation("Impersonator")
+  moduleComments      ModuleComment[]
 }
 
 /// Handlinger foretaget i platformens admin-dashboard (på tværs af koncerner)
@@ -156,6 +157,7 @@ model Company {
   reportsAsReporting Report[]        @relation("ReportingCompany")
   reportLinks        ReportCompany[]
   moduleData         ModuleData[]
+  moduleComments     ModuleComment[]
   submissions        CompanySubmission[]
   pcfSites           PcfSite[]
   pcfSuppliers       PcfSupplier[]
@@ -189,6 +191,7 @@ model Location {
   memberships Membership[]
   invitations Invitation[]
   moduleData  ModuleData[]
+  moduleComments ModuleComment[]
   pcfSites    PcfSite[]
 
   @@index([companyId])
@@ -212,6 +215,7 @@ model ReportingPeriod {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   reports      Report[]
   moduleData   ModuleData[]
+  moduleComments ModuleComment[]
   submissions  CompanySubmission[]
   /// Faktorsæt beregningerne for året bruger. Tom = standardsættet.
   factorSetId  String?
@@ -399,6 +403,29 @@ model ModuleData {
 
   @@unique([periodId, moduleKey, targetKey])
   @@index([companyId, periodId])
+}
+
+/// Intern kommentar til en sektion i et modul. Indgår ikke i svarene eller den eksporterede rapport,
+/// men vises på tværs af år, så næste års udfylder kan se noter fra tidligere år.
+model ModuleComment {
+  id         String   @id @default(cuid())
+  periodId   String
+  moduleKey  String
+  /// "company:<id>" eller "location:<id>" – som i ModuleData
+  targetKey  String
+  sectionKey String
+  companyId  String
+  locationId String?
+  body       String
+  authorId   String?
+  createdAt  DateTime @default(now())
+
+  period   ReportingPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  company  Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  location Location?       @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  author   User?           @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([targetKey, moduleKey])
 }
 
 /// Dokumentationsfil knyttet til en sektion i et modul

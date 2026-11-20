@@ -12,6 +12,8 @@ import { EVIDENCE_KEY, META_KEY, type Answers, type Evidence, type FormContext, 
 import { EvidenceBlock, type AttachmentInfo } from "./evidence-block";
 import { FieldControl, VsChips } from "./fields";
 import { GeoSuggestions } from "./geo-suggestions";
+import { CommentToggle, SectionComments } from "./section-comments";
+import type { ModuleCommentInfo } from "@/lib/module-data";
 
 type Status = ModuleStatusValue;
 
@@ -46,6 +48,7 @@ export function ModuleForm({
   lockedReason,
   intro,
   nav,
+  comments: commentsProp,
 }: {
   moduleKey: string;
   orgId: string;
@@ -60,6 +63,8 @@ export function ModuleForm({
   lockedReason?: string;
   intro?: ReactNode;
   nav?: ModuleNav;
+  /** Interne kommentarer pr. sektion på tværs af år – indgår ikke i rapporten */
+  comments?: { items: ModuleCommentInfo[]; year: number; canComment: boolean; currentUserId: string; isAdmin: boolean };
 }) {
   const def = getModule(moduleKey)!;
   const router = useRouter();
@@ -72,6 +77,8 @@ export function ModuleForm({
   const [save, setSave] = useState<SaveState>({ kind: "idle" });
   const [statusError, setStatusError] = useState<string | null>(null);
   const [askNotRelevant, setAskNotRelevant] = useState(false);
+  const [commentItems, setCommentItems] = useState(commentsProp?.items ?? []);
+  const [commentSection, setCommentSection] = useState<string | null>(null);
 
   const latest = useRef(answers);
   const dirty = useRef(false);
@@ -266,6 +273,8 @@ export function ModuleForm({
         if (!sectionVisible(section, clean, ctx)) return null;
         const prog = ev.sections.find((s) => s.key === section.key)!;
         const meta = sectionMeta(answers, section.key);
+        const sectionComments = commentItems.filter((c) => c.sectionKey === section.key);
+        const commentsOpen = commentSection === section.key;
         return (
           <Card key={section.key} id={`section-${section.key}`} className={cx("scroll-mt-24", meta.missing && "border-amber-200")}>
             <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 px-5 py-4">
@@ -277,71 +286,99 @@ export function ModuleForm({
                 </h2>
                 {section.description && <p className="mt-0.5 text-sm text-neutral-500">{section.description}</p>}
               </div>
-              <span className={cx("text-xs tabular-nums", prog.done ? "text-brand-700" : "text-neutral-500")}>
-                {prog.missingMarked ? "Data mangler (begrundet)" : prog.done ? "✓ Udfyldt" : `${prog.filled}/${prog.required}`}
-              </span>
+              <div className="flex items-center gap-3">
+                <span className={cx("text-xs tabular-nums", prog.done ? "text-brand-700" : "text-neutral-500")}>
+                  {prog.missingMarked ? "Data mangler (begrundet)" : prog.done ? "✓ Udfyldt" : `${prog.filled}/${prog.required}`}
+                </span>
+                {commentsProp && (commentsProp.canComment || sectionComments.length > 0) && (
+                  <CommentToggle
+                    count={sectionComments.length}
+                    open={commentsOpen}
+                    sectionTitle={section.title}
+                    onClick={() => setCommentSection(commentsOpen ? null : section.key)}
+                  />
+                )}
+              </div>
             </div>
 
-            <fieldset disabled={readOnly} className="min-w-0 space-y-5 px-5 py-5">
-              {ev.warnings
-                .filter((w) => w.section === section.key)
-                .map((w) => (
-                  <p key={w.message} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                    ⚠ {w.message}
-                  </p>
-                ))}
-              {section.fields.map((f) =>
-                fieldVisible(f, clean, ctx) ? (
-                  <FieldControl
-                    key={f.key}
-                    id={`${section.key}-${f.key}`}
-                    field={f}
-                    value={answers[f.key]}
-                    onChange={(v) => setField(f.key, v)}
-                    error={issueFor(section.key, f.key) ?? ev.issues.find((i) => i.field === f.key && i.row !== undefined)?.message}
-                    required={fieldRequired(f, clean, ctx)}
-                    ctx={ctx}
-                    readOnly={readOnly}
+            <div className={cx(commentsOpen && "grid lg:grid-cols-[minmax(0,1fr)_20rem]")}>
+              <fieldset disabled={readOnly} className="min-w-0 space-y-5 px-5 py-5">
+                {ev.warnings
+                  .filter((w) => w.section === section.key)
+                  .map((w) => (
+                    <p key={w.message} className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                      ⚠ {w.message}
+                    </p>
+                  ))}
+                {section.fields.map((f) =>
+                  fieldVisible(f, clean, ctx) ? (
+                    <FieldControl
+                      key={f.key}
+                      id={`${section.key}-${f.key}`}
+                      field={f}
+                      value={answers[f.key]}
+                      onChange={(v) => setField(f.key, v)}
+                      error={issueFor(section.key, f.key) ?? ev.issues.find((i) => i.field === f.key && i.row !== undefined)?.message}
+                      required={fieldRequired(f, clean, ctx)}
+                      ctx={ctx}
+                      readOnly={readOnly}
+                    />
+                  ) : null,
+                )}
+
+                {section.evidence && (
+                  <EvidenceBlock
+                    sectionKey={section.key}
+                    value={sectionEvidence(answers, section.key)}
+                    onChange={(e) => setEvidence(section.key, e)}
+                    attachments={attachments.filter((a) => a.sectionKey === section.key)}
+                    onAttachmentsChange={(next) => setAttachments([...attachments.filter((a) => a.sectionKey !== section.key), ...next])}
+                    uploadFields={{ orgId, periodId, moduleKey, companyId: target.companyId, locationId: target.locationId ?? "" }}
+                    disabled={readOnly}
                   />
-                ) : null,
-              )}
+                )}
 
-              {section.evidence && (
-                <EvidenceBlock
-                  sectionKey={section.key}
-                  value={sectionEvidence(answers, section.key)}
-                  onChange={(e) => setEvidence(section.key, e)}
-                  attachments={attachments.filter((a) => a.sectionKey === section.key)}
-                  onAttachmentsChange={(next) => setAttachments([...attachments.filter((a) => a.sectionKey !== section.key), ...next])}
-                  uploadFields={{ orgId, periodId, moduleKey, companyId: target.companyId, locationId: target.locationId ?? "" }}
-                  disabled={readOnly}
-                />
-              )}
-
-              {prog.required > 0 && (!readOnly || meta.missing) && (
-                <div className="rounded-md border border-dashed border-neutral-300 px-4 py-3">
-                  <label className="flex items-center gap-2 text-sm text-neutral-700">
-                    <input
-                      type="checkbox"
-                      checked={!!meta.missing}
-                      onChange={(e) => setMeta(section.key, { ...meta, missing: e.target.checked })}
-                      className="size-4 accent-amber-600"
-                    />
-                    Data mangler for denne sektion
-                  </label>
-                  {meta.missing && (
-                    <Textarea
-                      aria-label="Begrundelse for manglende data"
-                      rows={2}
-                      value={meta.missingReason ?? ""}
-                      placeholder="Hvorfor kan data ikke fremskaffes? Begrundelsen kan indgå under udeladelser i rapporten."
-                      onChange={(e) => setMeta(section.key, { ...meta, missingReason: e.target.value })}
-                      className="mt-2"
-                    />
-                  )}
+                {prog.required > 0 && (!readOnly || meta.missing) && (
+                  <div className="rounded-md border border-dashed border-neutral-300 px-4 py-3">
+                    <label className="flex items-center gap-2 text-sm text-neutral-700">
+                      <input
+                        type="checkbox"
+                        checked={!!meta.missing}
+                        onChange={(e) => setMeta(section.key, { ...meta, missing: e.target.checked })}
+                        className="size-4 accent-amber-600"
+                      />
+                      Data mangler for denne sektion
+                    </label>
+                    {meta.missing && (
+                      <Textarea
+                        aria-label="Begrundelse for manglende data"
+                        rows={2}
+                        value={meta.missingReason ?? ""}
+                        placeholder="Hvorfor kan data ikke fremskaffes? Begrundelsen kan indgå under udeladelser i rapporten."
+                        onChange={(e) => setMeta(section.key, { ...meta, missingReason: e.target.value })}
+                        className="mt-2"
+                      />
+                    )}
+                  </div>
+                )}
+              </fieldset>
+              {commentsOpen && commentsProp && (
+                <div className="order-first px-5 pt-5 lg:order-none lg:pb-5 lg:pl-0">
+                  <SectionComments
+                    key={section.key}
+                    comments={sectionComments}
+                    currentYear={commentsProp.year}
+                    currentUserId={commentsProp.currentUserId}
+                    isAdmin={commentsProp.isAdmin}
+                    canComment={commentsProp.canComment}
+                    base={{ ...base, sectionKey: section.key }}
+                    onAdd={(c) => setCommentItems((prev) => [c, ...prev])}
+                    onDelete={(id) => setCommentItems((prev) => prev.filter((c) => c.id !== id))}
+                    onClose={() => setCommentSection(null)}
+                  />
                 </div>
               )}
-            </fieldset>
+            </div>
           </Card>
         );
       })}

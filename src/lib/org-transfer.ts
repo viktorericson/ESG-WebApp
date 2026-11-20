@@ -9,7 +9,7 @@ import { generateToken } from "./tokens";
 /**
  * Flytning af en hel koncern mellem to installationer (fx fra en lokal udviklingsdatabase til den
  * hostede platform): selskaber, lokationer, rapporteringsår, rapporter med tekster og billeder,
- * modulsvar med dokumentation, indsendelser, egne faktorsæt, adgange, logo, forsidefoto og farve.
+ * modulsvar med dokumentation og interne kommentarer, indsendelser, egne faktorsæt, adgange, logo, forsidefoto og farve.
  *
  * Pakken er en zip med data.json og filerne. Ved import får alt nye id'er; gamle id'er, der står
  * inde i svarene (fx en lokation valgt i scope 1), oversættes til de nye.
@@ -78,6 +78,8 @@ type Bundle = {
     updatedBy: string | null;
     attachments: (FileRef & { sectionKey: string; filename: string; size: number; uploadedBy: string | null })[];
   }[];
+  /** Interne kommentarer pr. sektion. Valgfri, så ældre eksportfiler stadig kan læses. */
+  moduleComments?: { periodId: string; moduleKey: string; sectionKey: string; companyId: string; locationId: string | null; body: string; author: string | null; createdAt: string }[];
   submissions: { periodId: string; companyId: string; status: string; comment: string | null; submittedAt: string | null; submittedBy: string | null; reviewedAt: string | null; reviewedBy: string | null }[];
   members: { email: string; name: string | null; role: string; companyId: string | null; locationId: string | null }[];
 };
@@ -100,10 +102,11 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
     },
   });
   const periodIds = org.periods.map((p) => p.id);
-  const [reports, moduleData, submissions] = await Promise.all([
+  const [reports, moduleData, submissions, moduleComments] = await Promise.all([
     db.report.findMany({ where: { periodId: { in: periodIds } }, include: { companies: true, images: { orderBy: [{ slot: "asc" }, { sort: "asc" }] } } }),
     db.moduleData.findMany({ where: { periodId: { in: periodIds } }, include: { attachments: { include: { uploadedBy: true } }, updatedBy: true } }),
     db.companySubmission.findMany({ where: { periodId: { in: periodIds } }, include: { submittedBy: true, reviewedBy: true } }),
+    db.moduleComment.findMany({ where: { periodId: { in: periodIds } }, include: { author: true }, orderBy: { createdAt: "asc" } }),
   ]);
 
   const zip = new JSZip();
@@ -184,6 +187,16 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
     })),
     reports: [],
     moduleData: [],
+    moduleComments: moduleComments.map((c) => ({
+      periodId: c.periodId,
+      moduleKey: c.moduleKey,
+      sectionKey: c.sectionKey,
+      companyId: c.companyId,
+      locationId: c.locationId,
+      body: c.body,
+      author: c.author?.email ?? null,
+      createdAt: c.createdAt.toISOString(),
+    })),
     submissions: submissions.map((s) => ({
       periodId: s.periodId,
       companyId: s.companyId,
@@ -338,7 +351,7 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
     const attachmentKeys = new Map<string, string>();
     for (const md of b.moduleData) for (const a of md.attachments) attachmentKeys.set(a.file, (await putFile(a))!);
 
-    const emails = [...new Set([...b.members.map((m) => m.email), ...b.moduleData.flatMap((m) => [m.updatedBy, ...m.attachments.map((a) => a.uploadedBy)]), ...b.submissions.flatMap((s) => [s.submittedBy, s.reviewedBy])])].filter(
+    const emails = [...new Set([...b.members.map((m) => m.email), ...b.moduleData.flatMap((m) => [m.updatedBy, ...m.attachments.map((a) => a.uploadedBy)]), ...b.submissions.flatMap((s) => [s.submittedBy, s.reviewedBy]), ...(b.moduleComments ?? []).map((c) => c.author)])].filter(
       (e): e is string => !!e,
     );
     const globalSets = await db.factorSet.findMany({ where: { organizationId: null }, select: { id: true, name: true, version: true } });
@@ -450,6 +463,26 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
                 create: md.attachments.map((a) => ({ sectionKey: a.sectionKey, filename: a.filename, contentType: a.contentType, size: a.size, storageKey: attachmentKeys.get(a.file)!, uploadedById: user(a.uploadedBy) })),
               },
             },
+          });
+        }
+        const comments = b.moduleComments ?? [];
+        if (comments.length) {
+          await tx.moduleComment.createMany({
+            data: comments.map((c) => {
+              const companyId = map(c.companyId)!;
+              const locationId = map(c.locationId);
+              return {
+                periodId: map(c.periodId)!,
+                moduleKey: c.moduleKey,
+                targetKey: locationId ? `location:${locationId}` : `company:${companyId}`,
+                sectionKey: c.sectionKey,
+                companyId,
+                locationId,
+                body: c.body,
+                authorId: user(c.author),
+                createdAt: new Date(c.createdAt),
+              };
+            }),
           });
         }
         for (const s of b.submissions) {

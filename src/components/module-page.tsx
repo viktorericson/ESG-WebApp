@@ -6,7 +6,7 @@ import { PageHeader } from "@/components/ui";
 import { deny, requireOrgAccess } from "@/lib/auth";
 import type { Answers } from "@/lib/forms/types";
 import { isDoneStatus, requiredModules } from "@/lib/forms/registry";
-import { getModuleData, loadModuleScope, moduleStatuses, type Target } from "@/lib/module-data";
+import { getModuleComments, getModuleData, loadModuleScope, moduleStatuses, type Target } from "@/lib/module-data";
 import { getPeriods, pickPeriod } from "@/lib/periods";
 
 /** Fælles side for et selskabs- eller lokationsmodul */
@@ -29,14 +29,18 @@ export async function ModulePage({
   basePath: string;
   intro?: ReactNode;
 }) {
-  const { access } = await requireOrgAccess(orgId);
+  const { access, user } = await requireOrgAccess(orgId);
   const periods = await getPeriods(orgId);
   const period = pickPeriod(periods, periodParam);
   if (!period) deny();
 
   const scope = await loadModuleScope(orgId, access, period.id, moduleKey, target);
   if (!scope || scope.def.sections.length === 0) deny();
-  const [data, statuses] = await Promise.all([getModuleData(period.id, moduleKey, scope.targetKey), moduleStatuses(period.id, scope.targetKey)]);
+  const [data, statuses, comments] = await Promise.all([
+    getModuleData(period.id, moduleKey, scope.targetKey),
+    moduleStatuses(period.id, scope.targetKey),
+    getModuleComments(moduleKey, scope.targetKey),
+  ]);
 
   // Rækkefølgen af moduler, så brugeren kan gå videre uden at skulle tilbage til oversigten
   const order = requiredModules(scope.def.scope, scope.ctx.comprehensive);
@@ -76,6 +80,7 @@ export async function ModulePage({
         canEdit={scope.canEdit}
         lockedReason={scope.lockReason ?? undefined}
         intro={intro}
+        comments={{ items: comments, year: period.year, canComment: scope.canComment, currentUserId: user.id, isAdmin: access.isAdmin }}
         nav={{
           prev: link(idx > 0 ? order[idx - 1] : undefined),
           next: link(idx >= 0 ? order[idx + 1] : undefined),

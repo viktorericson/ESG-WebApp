@@ -35,7 +35,8 @@ export async function loadModuleScope(orgId: string, access: Access, periodId: s
     lockReasonFor(period.id, company.id),
   ]);
   const locked = lockReason !== null;
-  return { def, period, company, location, ctx, locked, lockReason, canEdit: canEditTarget && !locked, targetKey: targetKeyOf(target) };
+  // Interne kommentarer er noter til næste år og indgår ikke i data – de kan derfor skrives, selv når data er låst
+  return { def, period, company, location, ctx, locked, lockReason, canEdit: canEditTarget && !locked, canComment: canEditTarget, targetKey: targetKeyOf(target) };
 }
 
 /** B+C hvis mindst én rapport i året, der omfatter selskabet, er sat til Udvidet Modul */
@@ -80,6 +81,36 @@ export async function getModuleData(periodId: string, moduleKey: string, targetK
     where: { periodId_moduleKey_targetKey: { periodId, moduleKey, targetKey } },
     include: { attachments: { orderBy: { createdAt: "asc" } }, updatedBy: true },
   });
+}
+
+export type ModuleCommentInfo = {
+  id: string;
+  sectionKey: string;
+  body: string;
+  year: number;
+  periodId: string;
+  author: string | null;
+  authorId: string | null;
+  createdAt: string;
+};
+
+/** Interne kommentarer til et moduls sektioner for alle år (nyeste først) */
+export async function getModuleComments(moduleKey: string, targetKey: string): Promise<ModuleCommentInfo[]> {
+  const rows = await db.moduleComment.findMany({
+    where: { moduleKey, targetKey },
+    include: { period: { select: { year: true } }, author: { select: { name: true, email: true } } },
+    orderBy: { createdAt: "desc" },
+  });
+  return rows.map((c) => ({
+    id: c.id,
+    sectionKey: c.sectionKey,
+    body: c.body,
+    year: c.period.year,
+    periodId: c.periodId,
+    author: c.author ? (c.author.name ?? c.author.email) : null,
+    authorId: c.authorId,
+    createdAt: c.createdAt.toISOString(),
+  }));
 }
 
 /** Et modul i gang, hvor alle krævede felter er udfyldt, mangler kun at blive markeret som færdigt */
