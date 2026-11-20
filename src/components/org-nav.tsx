@@ -2,21 +2,51 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { moduleFromPath, type AppModule } from "@/lib/modules";
 import { cx } from "./ui";
 
-export function OrgNav({ orgId, isAdmin, showMembers, showReports }: { orgId: string; isAdmin: boolean; showMembers: boolean; showReports: boolean }) {
+type Item = { href: string; label: string; exact?: boolean; also?: string[] };
+
+export function OrgNav({
+  orgId,
+  modules,
+  isAdmin,
+  showMembers,
+  showReports,
+}: {
+  orgId: string;
+  modules: AppModule[];
+  isAdmin: boolean;
+  showMembers: boolean;
+  showReports: boolean;
+}) {
   const pathname = usePathname();
   const base = `/org/${orgId}`;
-  const items = [
-    { href: base, label: "Overblik", exact: true },
+  const current = modules.length === 1 ? modules[0] : moduleFromPath(pathname, orgId);
+
+  const moduleItems: Item[] =
+    current === "pcf"
+      ? [
+          { href: `${base}/pcf`, label: "Overblik", exact: true },
+          { href: `${base}/pcf/masterdata`, label: "Stamdata" },
+          { href: `${base}/pcf/factors`, label: "CO2-faktorer" },
+          { href: `${base}/pcf/products`, label: "Produkter" },
+          { href: `${base}/pcf/reporting`, label: "Rapportering" },
+        ]
+      : [
+          { href: base, label: "Overblik", exact: true, also: [`${base}/companies`] },
+          ...(showReports ? [{ href: `${base}/reports`, label: "Rapporter" }] : []),
+        ];
+  const items: Item[] = [
+    ...moduleItems,
     ...(showMembers ? [{ href: `${base}/members`, label: "Medlemmer" }] : []),
-    ...(showReports ? [{ href: `${base}/reports`, label: "Rapporter" }] : []),
     ...(isAdmin ? [{ href: `${base}/settings`, label: "Indstillinger" }] : []),
   ];
+
   return (
     <nav aria-label="Koncern" className="-mb-px flex overflow-x-auto [mask-image:linear-gradient(to_right,black_85%,transparent)] [scrollbar-width:none] sm:gap-1 sm:[mask-image:none]">
       {items.map((item) => {
-        const active = item.exact ? pathname === item.href || pathname.startsWith(`${base}/companies`) : pathname.startsWith(item.href);
+        const active = item.exact ? pathname === item.href || (item.also ?? []).some((p) => pathname.startsWith(p)) : pathname.startsWith(item.href);
         return (
           <Link
             key={item.href}

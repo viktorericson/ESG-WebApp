@@ -15,7 +15,8 @@
     "postinstall": "prisma generate",
     "test": "vitest run",
     "typecheck": "next typegen && tsc --noEmit",
-    "factors:import": "tsx scripts/import-klimakompasset.ts"
+    "factors:import": "tsx scripts/import-klimakompasset.ts",
+    "pcf:factors": "tsx scripts/import-pcf-factors.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",
@@ -25,6 +26,7 @@
     "@tiptap/react": "^3.34.0",
     "@tiptap/starter-kit": "^3.34.0",
     "@xmldom/xmldom": "^0.9.12",
+    "@xyflow/react": "^12.12.1",
     "jszip": "^3.10.2",
     "next": "16.4.6",
     "nodemailer": "^10.5.0",

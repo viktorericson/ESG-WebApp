@@ -2,11 +2,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
 import { Badge, Card, CardHeader, EmptyState, Input, PageHeader, Select } from "@/components/ui";
-import { grantOrgAccess, impersonateUser, updateUser } from "@/lib/actions/admin";
+import { grantOrgAccess, impersonateUser, setOrganizationModules, updateUser } from "@/lib/actions/admin";
 import { formatBytes, formatDate, formatTime, isPlatformOwner, requirePlatformAdmin } from "@/lib/admin";
 import { ACTION_LABELS } from "@/lib/audit-labels";
 import { db } from "@/lib/db";
 import { LICENSE_MESSAGES, licenseValidity, maskKey } from "@/lib/license";
+import { MODULE_DESCRIPTIONS, MODULE_LABELS } from "@/lib/modules";
 import { ROLE_LABELS } from "@/lib/permissions";
 import { SUBMISSION_ICON, SUBMISSION_LABELS, SUBMISSION_TONE } from "@/lib/review";
 import { REPORT_STATUS_LABELS } from "@/lib/validation";
@@ -207,6 +208,25 @@ export default async function AdminOrganization({ params }: PageProps<"/admin/or
         </div>
 
         <aside className="space-y-6">
+          <Card className="p-5">
+            <h3 className="text-sm font-semibold">Moduler</h3>
+            <p className="mt-1 text-xs text-neutral-500">Hvad koncernen har adgang til. Licensen er fælles. Har koncernen begge, kan brugerne skifte ved at klikke på modulnavnet i toppen.</p>
+            <ActionForm action={setOrganizationModules} className="mt-3 space-y-2">
+              <input type="hidden" name="organizationId" value={org.id} />
+              {(["esg", "pcf"] as const).map((m) => (
+                <label key={m} className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name={`${m}Enabled`} defaultChecked={m === "esg" ? org.esgEnabled : org.pcfEnabled} className="mt-0.5 size-4 accent-brand-600" />
+                  <span>
+                    <span className="font-medium">{MODULE_LABELS[m]}</span> <span className="text-neutral-600">– {MODULE_DESCRIPTIONS[m]}</span>
+                  </span>
+                </label>
+              ))}
+              <SubmitButton variant="secondary" pendingText="Gemmer…">
+                Gem moduler
+              </SubmitButton>
+            </ActionForm>
+          </Card>
+
           {sharing.length > 0 && (
             <Card className="p-5">
               <h3 className="text-sm font-semibold">Licensen deles med</h3>

@@ -9,6 +9,7 @@ const ITEMS = [
   { href: "/admin/organizations", label: "Koncerner" },
   { href: "/admin/users", label: "Brugere" },
   { href: "/admin/files", label: "Filer" },
+  { href: "/admin/pcf-factors", label: "PCF-faktorer" },
 ];
 
 export function AdminNav() {

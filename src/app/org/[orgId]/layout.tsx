@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LicensePanel } from "@/components/license-panel";
+import { ModuleSwitch } from "@/components/module-switch";
 import { OrgNav } from "@/components/org-nav";
 import { Card, CardHeader } from "@/components/ui";
 import { UserMenu } from "@/components/user-menu";
@@ -7,6 +8,7 @@ import { requireOrgAccess } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { expiringSoon, LICENSE_MESSAGES } from "@/lib/license";
 import { orgLicenseStatus } from "@/lib/license-server";
+import { enabledModules } from "@/lib/modules";
 
 const dateFmt = new Intl.DateTimeFormat("da-DK", { dateStyle: "long" });
 
@@ -17,6 +19,7 @@ export default async function OrgLayout({ children, params }: LayoutProps<"/org/
   const locked = license !== null && !license.ok;
   // Varsel til koncernadmin, når licensen udløber inden for 30 dage
   const expiresSoon = expiringSoon(license);
+  const modules = enabledModules(organization);
   const orgCount = await db.membership.findMany({ where: { userId: user.id }, distinct: ["organizationId"], select: { organizationId: true } });
 
   return (
@@ -25,9 +28,7 @@ export default async function OrgLayout({ children, params }: LayoutProps<"/org/
         <div className="mx-auto max-w-6xl px-4 sm:px-6">
           <div className="flex items-center justify-between gap-4 py-3">
             <div className="flex min-w-0 items-center gap-3">
-              <Link href={`/org/${orgId}`} className="text-sm font-semibold uppercase tracking-wider text-brand-600">
-                ESG
-              </Link>
+              <ModuleSwitch orgId={orgId} modules={modules} />
               <span className="text-neutral-300">/</span>
               <span className="truncate font-medium">{organization.name}</span>
               {orgCount.length > 1 && (
@@ -38,7 +39,7 @@ export default async function OrgLayout({ children, params }: LayoutProps<"/org/
             </div>
             <UserMenu email={user.email} />
           </div>
-          {!locked && <OrgNav orgId={orgId} isAdmin={access.isAdmin} showMembers={access.canViewAll || access.managesAnyCompany} showReports={access.canViewAll} />}
+          {!locked && <OrgNav orgId={orgId} modules={modules} isAdmin={access.isAdmin}showMembers={access.canViewAll || access.managesAnyCompany} showReports={access.canViewAll} />}
         </div>
       </header>
       {expiresSoon && access.isAdmin && (

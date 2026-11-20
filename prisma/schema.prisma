@@ -106,6 +106,9 @@ model Organization {
   licenseCheckedAt DateTime?
   /// Årsag fra seneste mislykkede tjek (fx "unreachable", "not_found")
   licenseError     String?
+  /// Moduler, platform-admin har slået til for koncernen (samme licens)
+  esgEnabled       Boolean @default(true)
+  pcfEnabled       Boolean @default(false)
 
   companies   Company[]
   memberships Membership[]
@@ -113,6 +116,8 @@ model Organization {
   periods     ReportingPeriod[]
   auditLogs   AuditLog[]
   factorSets  FactorSet[]
+  pcfInventoryTypes PcfInventoryType[]
+  pcfCustomFactors  PcfCustomFactor[]
 
   @@index([licenseKey])
 }
@@ -152,6 +157,10 @@ model Company {
   reportLinks        ReportCompany[]
   moduleData         ModuleData[]
   submissions        CompanySubmission[]
+  pcfSites           PcfSite[]
+  pcfSuppliers       PcfSupplier[]
+  pcfProducts        PcfProduct[]
+  pcfCustomers       PcfCustomer[]
 
   @@unique([organizationId, cvr])
   @@index([parentId])
@@ -180,6 +189,7 @@ model Location {
   memberships Membership[]
   invitations Invitation[]
   moduleData  ModuleData[]
+  pcfSites    PcfSite[]
 
   @@index([companyId])
 }
@@ -487,4 +497,448 @@ model CompanySubmission {
   reviewedBy  User?           @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
 
   @@unique([periodId, companyId])
+}
+
+// ---------- PCF (Product Carbon Footprint) ----------
+// Følger Qlik "PCF Configurator": Site → Inventory → Komponent → Kilde. Alle rækker har en gyldighedsperiode
+// (validFrom/validTo), så rapporteringsåret afgør, hvad der er aktivt. Se PCF_PLAN.md.
+
+/// Udledningskilder (GHG sources) i PCF
+enum PcfSource {
+  ELECTRICITY
+  HEATING
+  MATERIAL
+  PROCESS_EMISSION
+  SOLD_PRODUCTS
+  TRANSPORT_EXTERNAL
+  TRANSPORT_INTERNAL
+  WASTE
+  WASTE_WATER
+  WATER
+}
+
+/// Lokation i PCF. Kan kobles til selskabets ESG-lokation, så adresse og energidata kan genbruges.
+model PcfSite {
+  id          String    @id @default(cuid())
+  companyId   String
+  locationId  String?
+  name        String
+  address     String?
+  note        String?
+  validFrom   DateTime
+  validTo     DateTime?
+  createdAt   DateTime  @default(now())
+
+  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  location    Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  inventories PcfInventory[]
+  sources     PcfSourceAssignment[]
+
+  @@index([companyId])
+  @@index([locationId])
+}
+
+/// Typer af underlokationer (fx Operation, Warehouse). Koncernen kan oprette flere.
+model PcfInventoryType {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  createdAt      DateTime @default(now())
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  inventories  PcfInventory[]
+
+  @@unique([organizationId, name])
+}
+
+/// Underlokation (Qlik: Inventory), fx "Produktion AluPAC" eller "Saltsyre tank"
+model PcfInventory {
+  id         String    @id @default(cuid())
+  siteId     String
+  typeId     String
+  name       String
+  note       String?
+  validFrom  DateTime
+  validTo    DateTime?
+  createdAt  DateTime  @default(now())
+
+  site       PcfSite              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  type       PcfInventoryType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  components PcfComponent[]
+  sources    PcfSourceAssignment[]
+  flowNodes  PcfFlowNode[]
+
+  @@index([siteId])
+}
+
+/// Kilde på en site eller en inventory (præcis én af dem er sat)
+model PcfSourceAssignment {
+  id          String    @id @default(cuid())
+  siteId      String?
+  inventoryId String?
+  source      PcfSource
+  note        String?
+  validFrom   DateTime
+  validTo     DateTime?
+  createdAt   DateTime  @default(now())
+
+  site      PcfSite?      @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  inventory PcfInventory? @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  factors   PcfFactorAssignment[]
+
+  @@index([siteId])
+  @@index([inventoryId])
+}
+
+model PcfSupplier {
+  id         String    @id @default(cuid())
+  companyId  String
+  name       String
+  address    String?
+  country    String?
+  department String?
+  email      String?
+  validFrom  DateTime
+  validTo    DateTime?
+  createdAt  DateTime  @default(now())
+
+  company    Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  components PcfComponent[]
+
+  @@index([companyId])
+}
+
+enum PcfComponentKind {
+  COMPONENT
+  PACKAGING
+}
+
+/// Komponent eller emballage fra en leverandør, placeret i en inventory
+model PcfComponent {
+  id          String           @id @default(cuid())
+  kind        PcfComponentKind @default(COMPONENT)
+  supplierId  String
+  inventoryId String
+  name        String
+  /// Kilder for komponenten, fx Material og Transportation external
+  sources     PcfSource[]      @default([])
+  note        String?
+  validFrom   DateTime
+  validTo     DateTime?
+  createdAt   DateTime         @default(now())
+
+  supplier  PcfSupplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  inventory PcfInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  factors   PcfFactorAssignment[]
+  flowNodes PcfFlowNode[]
+
+  @@index([supplierId])
+  @@index([inventoryId])
+}
+
+model PcfProduct {
+  id        String   @id @default(cuid())
+  companyId String
+  name      String
+  note      String?
+  createdAt DateTime @default(now())
+  archivedAt DateTime?
+
+  company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  flows   PcfFlow[]
+
+  @@index([companyId])
+}
+
+model PcfCustomer {
+  id         String   @id @default(cuid())
+  companyId  String
+  name       String
+  address    String?
+  department String?
+  email      String?
+  createdAt  DateTime @default(now())
+
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId])
+}
+
+// ---------- PCF: emissionsfaktorer ----------
+// Tre eksterne biblioteker holdes adskilt (hver sin tabel og import) og blandes ikke sammen. Hver import er en
+// version; nye importer bliver den aktuelle version, mens tildelinger på ældre versioner bevares.
+
+enum PcfLibrary {
+  KLIMAKOMPASSET // Energistyrelsen, scope 1/2/3 pr. enhed, alle lande
+  BR18           // Bygningsreglementets Tabel 7 (byggevarer), livscyklusmoduler pr. deklareret enhed
+  BCD            // Den Store Klimadatabase (CONCITO), kg CO2e pr. kg fødevare
+}
+
+model PcfLibraryVersion {
+  id         String     @id @default(cuid())
+  library    PcfLibrary
+  version    String
+  fileName   String?
+  /// Licens/kreditering, der skal med i eksporten (fx CONCITO CC BY 4.0)
+  attribution String?
+  sourceUrl  String?
+  isCurrent  Boolean    @default(false)
+  rowCount   Int        @default(0)
+  importedAt DateTime   @default(now())
+
+  kkFactors   PcfFactorKK[]
+  br18Factors PcfFactorBR18[]
+  bcdFactors  PcfFactorBCD[]
+
+  @@unique([library, version])
+}
+
+/// Klimakompasset: kg CO2e pr. enhed fordelt på scope
+model PcfFactorKK {
+  id            String  @id @default(cuid())
+  versionId     String
+  year          Int
+  key           String
+  country       String
+  mainCategory  String
+  category      String
+  parameter1    String?
+  parameter2    String?
+  unit          String
+  scope1        Float   @default(0)
+  scope2        Float   @default(0)
+  scope3        Float   @default(0)
+  outsideScopes Float   @default(0)
+  source        String?
+
+  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments PcfFactorAssignment[]
+
+  @@unique([versionId, year, key])
+  @@index([versionId, year, country])
+}
+
+/// BR18 Tabel 7: GWP (kg CO2e) pr. deklareret enhed for livscyklusmodulerne
+model PcfFactorBR18 {
+  id            String  @id @default(cuid())
+  versionId     String
+  code          String  // fx #B1318
+  dataType      String  // Branche data, Generisk data, Dansk generisk data, Standardværdi
+  nameDk        String
+  nameOrig      String?
+  a1a3          Float   @default(0)
+  c3            Float   @default(0)
+  c4            Float   @default(0)
+  d             Float   @default(0)
+  declaredFactor Float?
+  declaredUnit  String?
+  massFactor    Float?
+  massUnit      String?
+  url           String?
+  comment       String?
+
+  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments PcfFactorAssignment[]
+
+  @@unique([versionId, code])
+}
+
+/// Den Store Klimadatabase: kg CO2e pr. kg vare (nettovægt), opdelt på livscyklusfaser
+model PcfFactorBCD {
+  id          String  @id @default(cuid())
+  versionId   String
+  code        String  // fx Ra00001
+  country     String  // DK, GB, NL, FR, ES
+  nameDk      String
+  nameEn      String?
+  category    String?
+  categoryDk  String?
+  total       Float
+  agriculture Float   @default(0)
+  iluc        Float   @default(0)
+  processing  Float   @default(0)
+  packaging   Float   @default(0)
+  transport   Float   @default(0)
+  retail      Float   @default(0)
+
+  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments PcfFactorAssignment[]
+
+  @@unique([versionId, country, code])
+}
+
+/// Koncernens egne faktorer (Qlik: Non-standard CO2 equivalents). kg CO2e pr. enhed.
+model PcfCustomFactor {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  category       String?
+  country        String?
+  unit           String
+  scope1         Float    @default(0)
+  scope2         Float    @default(0)
+  scope3         Float    @default(0)
+  source         String?
+  createdAt      DateTime @default(now())
+
+  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments  PcfFactorAssignment[]
+
+  @@index([organizationId])
+}
+
+/// Faktor knyttet til en PCF-linje: en kilde på en site/inventory, eller en kilde på en komponent.
+/// Præcis én faktor-reference er sat. En linje kan have flere faktorer (fx flere affaldstyper).
+model PcfFactorAssignment {
+  id                 String     @id @default(cuid())
+  sourceAssignmentId String?
+  componentId        String?
+  componentSource    PcfSource?
+  /// Transportlinje fundet i et procesflow (Qlik: Identified transport)
+  flowLineId         String?
+  library            PcfLibrary?
+  kkFactorId         String?
+  br18FactorId       String?
+  bcdFactorId        String?
+  customFactorId     String?
+  note               String?
+  createdAt          DateTime   @default(now())
+
+  values           PcfLineValue[]
+  sourceAssignment PcfSourceAssignment? @relation(fields: [sourceAssignmentId], references: [id], onDelete: Cascade)
+  component        PcfComponent?        @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  flowLine         PcfFlowLine?         @relation(fields: [flowLineId], references: [id], onDelete: Cascade)
+  kkFactor         PcfFactorKK?         @relation(fields: [kkFactorId], references: [id], onDelete: Restrict)
+  br18Factor       PcfFactorBR18?       @relation(fields: [br18FactorId], references: [id], onDelete: Restrict)
+  bcdFactor        PcfFactorBCD?        @relation(fields: [bcdFactorId], references: [id], onDelete: Restrict)
+  customFactor     PcfCustomFactor?     @relation(fields: [customFactorId], references: [id], onDelete: Restrict)
+
+  @@index([sourceAssignmentId])
+  @@index([componentId])
+  @@index([flowLineId])
+}
+
+// ---------- PCF: produktets procesflow (Qlik: Product process map) ----------
+
+/// Procesflow for et produkt i et rapporteringsår
+model PcfFlow {
+  id        String   @id @default(cuid())
+  productId String
+  year      Int
+  /// Produceret mængde i året (Qlik: Apply PCF reporting values → Product)
+  outputUnit     String?
+  outputQuantity Float?
+  /// kg pr. outputenhed, så PCF også kan vises pr. kg
+  kgPerUnit      Float?
+  outputNote     String?
+  updatedAt DateTime @updatedAt
+  createdAt DateTime @default(now())
+
+  product PcfProduct         @relation(fields: [productId], references: [id], onDelete: Cascade)
+  nodes   PcfFlowNode[]
+  edges   PcfFlowEdge[]
+  lines   PcfFlowLine[]
+  keys    PcfAllocationKey[]
+  values  PcfLineValue[]
+
+  @@unique([productId, year])
+}
+
+enum PcfFlowNodeKind {
+  STEP      // procestrin = en underlokation
+  COMPONENT // komponent/emballage, der indgår i et trin
+}
+
+model PcfFlowNode {
+  id          String          @id @default(cuid())
+  flowId      String
+  kind        PcfFlowNodeKind
+  inventoryId String?
+  componentId String?
+  x           Float           @default(0)
+  y           Float           @default(0)
+
+  flow      PcfFlow       @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  inventory PcfInventory? @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  component PcfComponent? @relation(fields: [componentId], references: [id], onDelete: Cascade)
+  outgoing  PcfFlowEdge[] @relation("EdgeFrom")
+  incoming  PcfFlowEdge[] @relation("EdgeTo")
+
+  @@index([flowId])
+}
+
+model PcfFlowEdge {
+  id         String @id @default(cuid())
+  flowId     String
+  fromNodeId String
+  toNodeId   String
+
+  flow PcfFlow     @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  from PcfFlowNode @relation("EdgeFrom", fields: [fromNodeId], references: [id], onDelete: Cascade)
+  to   PcfFlowNode @relation("EdgeTo", fields: [toNodeId], references: [id], onDelete: Cascade)
+
+  @@unique([fromNodeId, toNodeId])
+  @@index([flowId])
+}
+
+/// En PCF-linje udledt af flowet (Qlik: Build PCF). Nøglen identificerer linjen stabilt, så "medtag" og noter
+/// bevares, når flowet ændres. Transportlinjer får deres faktorer her.
+model PcfFlowLine {
+  id      String  @id @default(cuid())
+  flowId  String
+  key     String
+  include Boolean @default(true)
+  note    String?
+
+  flow    PcfFlow               @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  factors PcfFactorAssignment[]
+
+  @@unique([flowId, key])
+}
+
+// ---------- PCF: rapporteringsværdier (Qlik: Apply PCF reporting values) ----------
+
+enum PcfAllocationMethod {
+  DIRECT  // mængden angives direkte for produktet
+  PERCENT // en procentdel af en total (fx lokationens samlede el)
+  KEY     // total × produktets andel efter en fordelingsnøgle (fx masse)
+}
+
+/// Fordelingsnøgle, fx "Masseandel": produktet 1.416,1 ton af 12.142 ton i alt
+model PcfAllocationKey {
+  id           String  @id @default(cuid())
+  flowId       String
+  name         String
+  productValue Float
+  totalValue   Float
+  unit         String?
+  note         String?
+
+  flow   PcfFlow        @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  values PcfLineValue[]
+}
+
+/// Mængde for én faktor på én PCF-linje i et flow. Mængden er i faktorens enhed.
+model PcfLineValue {
+  id           String              @id @default(cuid())
+  flowId       String
+  lineKey      String
+  assignmentId String
+  method       PcfAllocationMethod @default(DIRECT)
+  /// DIRECT: mængden
+  quantity     Float?
+  /// PERCENT/KEY: totalen før fordeling
+  total        Float?
+  /// Totalen hentes fra lokationens ESG-data for året
+  totalFromEsg Boolean             @default(false)
+  percent      Float?
+  keyId        String?
+  note         String?
+  updatedAt    DateTime            @updatedAt
+
+  flow       PcfFlow             @relation(fields: [flowId], references: [id], onDelete: Cascade)
+  assignment PcfFactorAssignment @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  key        PcfAllocationKey?   @relation(fields: [keyId], references: [id], onDelete: SetNull)
+
+  @@unique([flowId, lineKey, assignmentId])
 }

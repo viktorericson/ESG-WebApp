@@ -158,6 +158,24 @@ export async function createOrganizationAsAdmin(_prev: ActionState, fd: FormData
   redirect(`/admin/organizations/${org.id}`);
 }
 
+/** Slår ESG og/eller PCF til for koncernen. Mindst ét modul skal være slået til. */
+export async function setOrganizationModules(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  const organizationId = str(fd, "organizationId");
+  const esgEnabled = fd.get("esgEnabled") === "on";
+  const pcfEnabled = fd.get("pcfEnabled") === "on";
+  if (!esgEnabled && !pcfEnabled) return { error: "Vælg mindst ét modul." };
+  const org = await db.organization.findUnique({ where: { id: organizationId } });
+  if (!org) return { error: "Koncernen findes ikke." };
+  await db.organization.update({ where: { id: organizationId }, data: { esgEnabled, pcfEnabled } });
+  const data = { esg: esgEnabled, pcf: pcfEnabled };
+  await adminLog({ actorId: admin.id, action: "organization.modules", targetType: "Organization", targetId: organizationId, data });
+  await audit({ organizationId, userId: admin.id, action: "organization.modules", entityType: "Organization", entityId: organizationId, data });
+  refreshAdmin();
+  revalidatePath(`/org/${organizationId}`, "layout");
+  return { ok: "Modulerne er gemt." };
+}
+
 /**
  * "Log ind som": admin ser og arbejder i appen som brugeren, fx for at hjælpe med at udfylde data.
  * Ikke muligt for andre admins, spærrede brugere eller én selv. Sessionen udløber efter kort tid.
