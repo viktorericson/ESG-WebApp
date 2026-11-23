@@ -3,23 +3,27 @@ import JSZip from "jszip";
 import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { env } from "./env";
+import { exportPcf, importPcf, pcfIdRows, resolvePcfFactors, type PcfBundle } from "./pcf/transfer";
 import { storage } from "./storage";
 import { generateToken } from "./tokens";
 
 /**
  * Flytning af en hel koncern mellem to installationer (fx fra en lokal udviklingsdatabase til den
  * hostede platform): selskaber, lokationer, rapporteringsår, rapporter med tekster og billeder,
- * modulsvar med dokumentation og interne kommentarer, indsendelser, egne faktorsæt, adgange, logo, forsidefoto og farve.
+ * modulsvar med dokumentation og interne kommentarer, indsendelser, egne faktorsæt, adgange, logo, forsidefoto og farve,
+ * samt PCF (stamdata, egne faktorer, procesflows og rapporteringsværdier – se pcf/transfer.ts).
  *
  * Pakken er en zip med data.json og filerne. Ved import får alt nye id'er; gamle id'er, der står
  * inde i svarene (fx en lokation valgt i scope 1), oversættes til de nye.
  *
  * Ikke med: licens (knyttes til den nye installation), aktivitetslog, invitationer og sessioner.
- * Globale faktorsæt (Klimakompasset) findes i forvejen og kobles på navn og version.
+ * Globale faktorsæt (Klimakompasset) og PCF-faktorbiblioteker findes i forvejen og kobles på navn og version.
  */
 
 export const TRANSFER_FORMAT = "esg-koncern";
-export const TRANSFER_VERSION = 1;
+/** Version 2 tilføjede PCF. Version 1-filer kan stadig importeres (uden PCF). */
+export const TRANSFER_VERSION = 2;
+const READABLE_VERSIONS = [1, 2];
 
 type FileRef = { file: string; contentType: string };
 
@@ -28,7 +32,8 @@ type Bundle = {
   version: number;
   exportedAt: string;
   source: string;
-  organization: { id: string; name: string; brandColor: string | null; logo: FileRef | null; cover: FileRef | null };
+  /** esgEnabled/pcfEnabled mangler i version 1 */
+  organization: { id: string; name: string; brandColor: string | null; logo: FileRef | null; cover: FileRef | null; esgEnabled?: boolean; pcfEnabled?: boolean };
   companies: { id: string; parentId: string | null; name: string; cvr: string; address: string | null; legalForm: string | null; naceCodes: string[]; consolidate: boolean; createdAt: string; archivedAt: string | null }[];
   locations: {
     id: string;
@@ -82,6 +87,8 @@ type Bundle = {
   moduleComments?: { periodId: string; moduleKey: string; sectionKey: string; companyId: string; locationId: string | null; body: string; author: string | null; createdAt: string }[];
   submissions: { periodId: string; companyId: string; status: string; comment: string | null; submittedAt: string | null; submittedBy: string | null; reviewedAt: string | null; reviewedBy: string | null }[];
   members: { email: string; name: string | null; role: string; companyId: string | null; locationId: string | null }[];
+  /** PCF-modulet. Mangler i version 1. */
+  pcf?: PcfBundle;
 };
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -102,11 +109,12 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
     },
   });
   const periodIds = org.periods.map((p) => p.id);
-  const [reports, moduleData, submissions, moduleComments] = await Promise.all([
+  const [reports, moduleData, submissions, moduleComments, pcf] = await Promise.all([
     db.report.findMany({ where: { periodId: { in: periodIds } }, include: { companies: true, images: { orderBy: [{ slot: "asc" }, { sort: "asc" }] } } }),
     db.moduleData.findMany({ where: { periodId: { in: periodIds } }, include: { attachments: { include: { uploadedBy: true } }, updatedBy: true } }),
     db.companySubmission.findMany({ where: { periodId: { in: periodIds } }, include: { submittedBy: true, reviewedBy: true } }),
     db.moduleComment.findMany({ where: { periodId: { in: periodIds } }, include: { author: true }, orderBy: { createdAt: "asc" } }),
+    exportPcf(db, orgId),
   ]);
 
   const zip = new JSZip();
@@ -126,6 +134,8 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
       id: org.id,
       name: org.name,
       brandColor: org.brandColor,
+      esgEnabled: org.esgEnabled,
+      pcfEnabled: org.pcfEnabled,
       logo: org.logoKey ? await addFile(org.logoKey, org.logoContentType ?? "image/png") : null,
       cover: org.coverKey ? await addFile(org.coverKey, org.coverContentType ?? "image/jpeg") : null,
     },
@@ -208,6 +218,7 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
       reviewedBy: s.reviewedBy?.email ?? null,
     })),
     members: org.memberships.map((m) => ({ email: m.user.email, name: m.user.name, role: m.role, companyId: m.companyId, locationId: m.locationId })),
+    pcf,
   };
 
   for (const r of reports) {
@@ -257,7 +268,19 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
 /* Import                                                              */
 /* ------------------------------------------------------------------ */
 
-export type TransferSummary = { name: string; companies: number; locations: number; years: number[]; reports: number; modules: number; files: number; members: number };
+export type TransferSummary = {
+  name: string;
+  companies: number;
+  locations: number;
+  years: number[];
+  reports: number;
+  modules: number;
+  files: number;
+  members: number;
+  /** PCF: produkter og procesflows (produkt × år) */
+  pcfProducts: number;
+  pcfFlows: number;
+};
 
 const summarize = (b: Bundle, files: number): TransferSummary => ({
   name: b.organization.name,
@@ -268,6 +291,8 @@ const summarize = (b: Bundle, files: number): TransferSummary => ({
   modules: b.moduleData.length,
   files,
   members: b.members.length,
+  pcfProducts: b.pcf?.products.length ?? 0,
+  pcfFlows: b.pcf?.flows.length ?? 0,
 });
 
 export class TransferError extends Error {}
@@ -296,7 +321,7 @@ async function readBundle(data: Buffer | Uint8Array) {
     throw new TransferError("data.json kan ikke læses.");
   }
   if (bundle.format !== TRANSFER_FORMAT) throw new TransferError("Filen er ikke en eksport af en koncern.");
-  if (bundle.version !== TRANSFER_VERSION) throw new TransferError(`Eksportfilen har version ${bundle.version}, men denne installation læser version ${TRANSFER_VERSION}.`);
+  if (!READABLE_VERSIONS.includes(bundle.version)) throw new TransferError(`Eksportfilen har version ${bundle.version}, men denne installation læser version ${TRANSFER_VERSION}.`);
   for (const key of ["companies", "locations", "factorSets", "periods", "reports", "moduleData", "submissions", "members"] as const) {
     if (!Array.isArray(bundle[key])) throw new TransferError(`data.json mangler "${key}".`);
   }
@@ -331,7 +356,13 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
 
   // Id'er fastlægges på forhånd, så svarene kan oversættes, og filer kan gemmes under den nye koncern
   const orgId = newId(b.organization.id);
-  for (const x of [...b.companies, ...b.locations, ...b.factorSets, ...b.periods, ...b.reports]) newId(x.id);
+  for (const x of [...b.companies, ...b.locations, ...b.factorSets, ...b.periods, ...b.reports, ...(b.pcf ? pcfIdRows(b.pcf) : [])]) newId(x.id);
+
+  // PCF-faktorer fra de globale biblioteker skal findes i denne installation – tjekkes, før der gemmes noget
+  const pcfFactors = b.pcf ? await resolvePcfFactors(db, b.pcf) : null;
+  if (pcfFactors?.missing.length) {
+    throw new TransferError(`PCF-faktorbibliotekerne i denne installation matcher ikke eksportfilen: ${pcfFactors.missing.slice(0, 5).join("; ")}${pcfFactors.missing.length > 5 ? ` (og ${pcfFactors.missing.length - 5} mere)` : ""}. Importér de samme versioner under PCF-faktorer først.`);
+  }
 
   const putFile = async (ref: FileRef | null) => {
     if (!ref) return null;
@@ -372,6 +403,9 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
             id: orgId,
             name: opts.name?.trim() || b.organization.name,
             brandColor: b.organization.brandColor,
+            // Version 1 kendte ikke modulerne: ESG var altid slået til, og PCF slås til, hvis der er PCF-data
+            esgEnabled: b.organization.esgEnabled ?? true,
+            pcfEnabled: b.organization.pcfEnabled ?? (b.pcf?.products.length ?? 0) > 0,
             ...(logoKey ? { logoKey, logoContentType: b.organization.logo!.contentType, logoUpdatedAt: new Date() } : {}),
             ...(coverKey ? { coverKey, coverContentType: b.organization.cover!.contentType, coverUpdatedAt: new Date() } : {}),
           },
@@ -504,6 +538,7 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
             data: { userId: users.get(m.email)!, organizationId: orgId, role: m.role as Prisma.MembershipCreateInput["role"], companyId: map(m.companyId), locationId: map(m.locationId) },
           });
         }
+        if (b.pcf && pcfFactors) await importPcf(tx, b.pcf, orgId, ids, map, pcfFactors.factors);
       },
       { timeout: 120_000, maxWait: 20_000 },
     );

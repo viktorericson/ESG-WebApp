@@ -62,7 +62,8 @@ export function OrgImport() {
         <div className="space-y-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm">
           <p>
             <span className="font-medium">{summary.name}</span>: {summary.companies} selskab(er), {summary.locations} lokationer, rapporteringsår {summary.years.join(", ") || "–"}, {summary.reports} rapporter,{" "}
-            {summary.modules} modulsvar, {summary.files} filer og {summary.members} adgange.
+            {summary.modules} modulsvar, {summary.files} filer og {summary.members} adgange
+            {summary.pcfProducts > 0 && `, samt PCF for ${summary.pcfProducts} produkt(er) med ${summary.pcfFlows} procesflow(s)`}.
           </p>
           <div>
             <Label htmlFor="import-name">Navn på den nye koncern</Label>
