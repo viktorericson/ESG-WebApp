@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
-import { Badge, Card, CardHeader, EmptyState, Input, PageHeader, Select } from "@/components/ui";
-import { grantOrgAccess, impersonateUser, setOrganizationModules, updateUser } from "@/lib/actions/admin";
+import { Badge, Card, CardHeader, EmptyState, Input, Label, PageHeader, Select } from "@/components/ui";
+import { deleteOrganizationAsAdmin, grantOrgAccess, impersonateUser, setOrganizationModules, updateUser } from "@/lib/actions/admin";
 import { formatBytes, formatDate, formatTime, isPlatformOwner, requirePlatformAdmin } from "@/lib/admin";
 import { ACTION_LABELS } from "@/lib/audit-labels";
 import { db } from "@/lib/db";
@@ -304,6 +304,31 @@ export default async function AdminOrganization({ params }: PageProps<"/admin/or
             <Link href={`/admin/files?org=${org.id}`} className="mt-3 inline-block text-sm font-medium text-brand-700 hover:underline">
               Se koncernens filer →
             </Link>
+          </Card>
+
+          <Card className="border-red-200 p-5">
+            <h3 className="text-sm font-semibold text-red-700">Slet koncern</h3>
+            <p className="mt-1 text-xs text-neutral-600">
+              Sletter koncernen med alle selskaber, lokationer, rapporteringsår, rapporter, modulsvar, PCF-data, filer og adgange. Det kan ikke fortrydes. Brugerne bevares, men
+              mister adgangen.{" "}
+              <a href={`/api/admin/organizations/${org.id}/export`} download className="font-medium text-brand-700 hover:underline">
+                Eksportér koncernen først
+              </a>
+              , hvis du vil kunne hente data tilbage.
+            </p>
+            <ActionForm action={deleteOrganizationAsAdmin} confirm={`Slet ${org.name} og alle data for altid?`} className="mt-3 space-y-2">
+              <input type="hidden" name="organizationId" value={org.id} />
+              <div>
+                <Label htmlFor="confirmName" className="text-xs font-normal text-neutral-600">
+                  Skriv <span className="font-semibold text-neutral-900">{org.name}</span> for at bekræfte
+                </Label>
+                <Input id="confirmName" name="confirmName" required autoComplete="off" className="mt-1" />
+                <FieldError name="confirmName" />
+              </div>
+              <SubmitButton variant="danger" pendingText="Sletter…">
+                Slet koncern
+              </SubmitButton>
+            </ActionForm>
           </Card>
         </aside>
       </div>

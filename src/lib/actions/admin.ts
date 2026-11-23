@@ -8,6 +8,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { afterFetch, LICENSE_MESSAGES, licenseValidity, normalizeKey, userLimitMessage, validKey, type StoredLicense } from "@/lib/license";
 import { exceedsUserLimit, fetchLicense } from "@/lib/license-server";
+import { deleteOrganization } from "@/lib/org-delete";
 import { startImpersonation } from "@/lib/session";
 import { storage } from "@/lib/storage";
 import { cvrSchema, emailSchema, fieldErrors, type ActionState } from "@/lib/validation";
@@ -174,6 +175,23 @@ export async function setOrganizationModules(_prev: ActionState, fd: FormData): 
   refreshAdmin();
   revalidatePath(`/org/${organizationId}`, "layout");
   return { ok: "Modulerne er gemt." };
+}
+
+/**
+ * Sletter en koncern med alt indhold (se lib/org-delete.ts). Kan ikke fortrydes, så koncernens navn skal skrives
+ * som bekræftelse. Brugerne bevares, men mister adgangen.
+ */
+export async function deleteOrganizationAsAdmin(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const admin = await requirePlatformAdmin();
+  const organizationId = str(fd, "organizationId");
+  const org = await db.organization.findUnique({ where: { id: organizationId }, select: { name: true } });
+  if (!org) return { error: "Koncernen findes ikke." };
+  if (str(fd, "confirmName") !== org.name.trim()) return { error: "Skriv koncernens navn præcis, som det står, for at bekræfte sletningen.", fieldErrors: { confirmName: "Navnet passer ikke." } };
+  const deleted = await deleteOrganization(organizationId);
+  if (!deleted) return { error: "Koncernen findes ikke." };
+  await adminLog({ actorId: admin.id, action: "organization.delete", targetType: "Organization", targetId: organizationId, data: deleted });
+  refreshAdmin();
+  redirect("/admin/organizations");
 }
 
 /**

@@ -18,6 +18,7 @@ const ADMIN_ACTIONS: Record<string, string> = {
   "organization.export": "eksporterede koncern",
   "organization.import": "importerede koncern",
   "organization.create": "oprettede koncern",
+  "organization.delete": "slettede koncern",
   "user.create": "oprettede bruger",
   "user.admin.grant": "gjorde til platform-admin",
   "user.admin.revoke": "fjernede som platform-admin",
@@ -119,6 +120,9 @@ export default async function AdminHome() {
                     <span className="w-28 shrink-0 text-xs text-neutral-500 tabular-nums">{formatTime(a.createdAt)}</span>
                     <span>
                       <span className="font-medium">{a.actor?.email ?? "–"}</span> {ADMIN_ACTIONS[a.action] ?? a.action}
+                      {a.action === "organization.delete" && typeof (a.data as { name?: unknown } | null)?.name === "string" && (
+                        <span className="font-medium"> {(a.data as { name: string }).name}</span>
+                      )}
                       {a.targetType === "User" && (
                         <Link href={`/admin/users/${a.targetId}`} className="ml-1 text-brand-700 hover:underline">
                           vis
