@@ -1,4 +1,5 @@
 import { FieldError } from "@/components/action-form";
+import { AddressInput } from "@/components/address-input";
 import { GeocodeButton } from "@/components/geocode-button";
 import { Input, Label, Select } from "@/components/ui";
 import { LOCATION_CONTROL_LABELS, locationControls } from "@/lib/validation";
@@ -28,7 +29,9 @@ export function LocationFields({ loc, idPrefix }: { loc?: Loc; idPrefix: string 
       </div>
       <div>
         <Label htmlFor={id("address")}>Adresse</Label>
-        <Input id={id("address")} name="address" required defaultValue={loc?.address} className="mt-1" />
+        <div className="mt-1">
+          <AddressInput id={id("address")} name="address" required defaultValue={loc?.address} fillCoordinates />
+        </div>
         <FieldError name="address" />
       </div>
       <div>
@@ -49,7 +52,7 @@ export function LocationFields({ loc, idPrefix }: { loc?: Loc; idPrefix: string 
       <fieldset className="min-w-0 sm:col-span-2">
         <legend className="text-sm font-medium text-neutral-800">Geolokation (B1)</legend>
         <p className="mb-1 text-xs text-neutral-500">
-          Decimalgrader (WGS84). Hent dem ud fra adressen, eller aflæs dem selv ved at højreklikke på adressen i Google Maps eller bruge målefunktionen på arealinformation.miljoeportal.dk.
+          Decimalgrader (WGS84). Udfyldes, når du vælger et adresseforslag. Ellers hent dem ud fra adressen, eller aflæs dem selv ved at højreklikke på adressen i Google Maps eller bruge målefunktionen på arealinformation.miljoeportal.dk.
         </p>
         <GeocodeButton />
         <div className="grid grid-cols-2 gap-3">

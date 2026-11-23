@@ -3,6 +3,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
+import { AddressInput } from "@/components/address-input";
 import { PencilIcon } from "@/components/editable-row";
 import { cx, Input, Label, Select, Textarea } from "@/components/ui";
 import type { ActionState } from "@/lib/validation";
@@ -14,7 +15,7 @@ export type Option = { value: string; label: string; group?: string };
 export type FieldDef = {
   name: string;
   label: string;
-  type: "text" | "email" | "date" | "textarea" | "select" | "checkboxes";
+  type: "text" | "email" | "date" | "textarea" | "select" | "checkboxes" | "address";
   required?: boolean;
   options?: Option[];
   placeholder?: string;
@@ -85,6 +86,8 @@ export function PcfForm({
                         )}
                         <SelectOptions options={f.options ?? []} />
                       </Select>
+                    ) : f.type === "address" ? (
+                      <AddressInput id={id} name={f.name} required={f.required} defaultValue={typeof dv === "string" ? dv : ""} placeholder={f.placeholder} />
                     ) : f.type === "textarea" ? (
                       <Textarea id={id} name={f.name} rows={2} defaultValue={typeof dv === "string" ? dv : ""} placeholder={f.placeholder} />
                     ) : (

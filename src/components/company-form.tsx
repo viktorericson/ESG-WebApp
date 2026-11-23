@@ -1,4 +1,5 @@
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
+import { AddressInput } from "@/components/address-input";
 import { CvrField } from "@/components/cvr-field";
 import { Input, Label, Select } from "@/components/ui";
 import type { ActionState } from "@/lib/validation";
@@ -43,7 +44,9 @@ export function CompanyForm({
         <CvrField orgId={orgId} defaultValue={company?.cvr} />
         <div className="sm:col-span-2">
           <Label htmlFor="address">Adresse</Label>
-          <Input id="address" name="address" defaultValue={company?.address ?? ""} className="mt-1" />
+          <div className="mt-1">
+            <AddressInput id="address" name="address" defaultValue={company?.address ?? ""} />
+          </div>
         </div>
         <div>
           <Label htmlFor="legalForm">Juridisk form</Label>

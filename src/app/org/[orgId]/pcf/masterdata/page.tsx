@@ -139,7 +139,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
       const esgLocations: Option[] = company.locations.map((l) => ({ value: l.id, label: l.name }));
       const fields = (s?: (typeof sites)[number]): FieldDef[] => [
         { name: "name", label: "Navn", type: "text", required: !esgLocations.length, defaultValue: s?.name, placeholder: "fx Produktion & Lager", hint: esgLocations.length ? "Tom = ESG-lokationens navn" : undefined },
-        { name: "address", label: "Adresse", type: "text", defaultValue: s?.address ?? "" },
+        { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
         ...(esgLocations.length ? [{ name: "locationId", label: "Kobl til ESG-lokation", type: "select", options: esgLocations, defaultValue: s?.locationId ?? "", hint: "Genbrug adresse og energidata fra ESG" } satisfies FieldDef] : []),
         ...validityFields(s?.validFrom, s?.validTo),
         { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: s?.note ?? "" },
@@ -311,7 +311,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
       const fields = (s?: (typeof suppliers)[number]): FieldDef[] => [
         { name: "name", label: "Navn", type: "text", required: true, defaultValue: s?.name },
         { name: "country", label: "Land", type: "text", defaultValue: s?.country ?? "", suggestions: COUNTRIES, hint: "Bruges til at vælge emissionsfaktorer og transport" },
-        { name: "address", label: "Adresse", type: "text", defaultValue: s?.address ?? "" },
+        { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
         { name: "department", label: "Afdeling", type: "text", defaultValue: s?.department ?? "" },
         { name: "email", label: "E-mail", type: "email", defaultValue: s?.email ?? "" },
         ...validityFields(s?.validFrom, s?.validTo),
@@ -445,7 +445,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
       const fields = (c?: (typeof customers)[number]): FieldDef[] => [
         { name: "name", label: "Navn", type: "text", required: true, defaultValue: c?.name },
         { name: "email", label: "E-mail", type: "email", defaultValue: c?.email ?? "" },
-        { name: "address", label: "Adresse", type: "text", defaultValue: c?.address ?? "" },
+        { name: "address", label: "Adresse", type: "address", defaultValue: c?.address ?? "" },
         { name: "department", label: "Afdeling", type: "text", defaultValue: c?.department ?? "" },
       ];
       const grid = "grid-cols-[minmax(0,1.2fr)_minmax(0,1.2fr)_minmax(0,1.5fr)_2rem]";
