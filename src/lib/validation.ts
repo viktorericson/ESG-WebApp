@@ -163,4 +163,6 @@ export type ActionState = {
   error?: string;
   fieldErrors?: Record<string, string>;
   devLink?: string;
+  /** Id på en række, der netop er oprettet (fx så en valgliste kan vælge den) */
+  id?: string;
 };

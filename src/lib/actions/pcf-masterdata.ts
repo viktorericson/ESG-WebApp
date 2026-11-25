@@ -46,9 +46,9 @@ async function editableCompany(ctx: Ctx, orgId: string, companyId: string | null
   return !!company && ctx.access.canEditCompany(companyId);
 }
 
-function done(orgId: string, msg: string): ActionState {
+function done(orgId: string, msg: string, id?: string): ActionState {
   revalidatePath(`/org/${orgId}/pcf`, "layout");
-  return { ok: msg };
+  return { ok: msg, id };
 }
 
 async function log(ctx: Ctx, orgId: string, action: string, entityType: string, entityId: string, data?: Prisma.InputJsonValue) {
@@ -102,7 +102,7 @@ export async function savePcfSite(_prev: ActionState, fd: FormData): Promise<Act
   const values = { ...data, name: data.name! };
   const site = id ? await db.pcfSite.update({ where: { id }, data: values }) : await db.pcfSite.create({ data: { ...values, companyId: companyId! } });
   await log(ctx, orgId, id ? "pcf.site.update" : "pcf.site.create", "PcfSite", site.id, { name: site.name });
-  return done(orgId, id ? "Lokationen er gemt." : `Lokationen "${site.name}" er oprettet.`);
+  return done(orgId, id ? "Lokationen er gemt." : `Lokationen "${site.name}" er oprettet.`, site.id);
 }
 
 // ---------- Underlokationer og typer ----------
@@ -121,7 +121,7 @@ export async function savePcfInventory(_prev: ActionState, fd: FormData): Promis
 
   const inv = id ? await db.pcfInventory.update({ where: { id }, data: parsed.data }) : await db.pcfInventory.create({ data: parsed.data });
   await log(ctx, orgId, id ? "pcf.inventory.update" : "pcf.inventory.create", "PcfInventory", inv.id, { name: inv.name });
-  return done(orgId, id ? "Underlokationen er gemt." : `Underlokationen "${inv.name}" er oprettet.`);
+  return done(orgId, id ? "Underlokationen er gemt." : `Underlokationen "${inv.name}" er oprettet.`, inv.id);
 }
 
 export async function createPcfInventoryType(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -134,7 +134,7 @@ export async function createPcfInventoryType(_prev: ActionState, fd: FormData): 
   if (exists) return { fieldErrors: { name: "Typen findes allerede" } };
   const type = await db.pcfInventoryType.create({ data: { organizationId: orgId, name: parsed.data.name } });
   await log(ctx, orgId, "pcf.inventoryType.create", "PcfInventoryType", type.id, { name: type.name });
-  return done(orgId, `Typen "${type.name}" er oprettet.`);
+  return done(orgId, `Typen "${type.name}" er oprettet.`, type.id);
 }
 
 export async function deletePcfInventoryType(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -208,7 +208,7 @@ export async function savePcfSupplier(_prev: ActionState, fd: FormData): Promise
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const s = id ? await db.pcfSupplier.update({ where: { id }, data: parsed.data }) : await db.pcfSupplier.create({ data: { ...parsed.data, companyId: companyId! } });
   await log(ctx, orgId, id ? "pcf.supplier.update" : "pcf.supplier.create", "PcfSupplier", s.id, { name: s.name });
-  return done(orgId, id ? "Leverandøren er gemt." : `Leverandøren "${s.name}" er oprettet.`);
+  return done(orgId, id ? "Leverandøren er gemt." : `Leverandøren "${s.name}" er oprettet.`, s.id);
 }
 
 export async function savePcfComponent(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -225,7 +225,7 @@ export async function savePcfComponent(_prev: ActionState, fd: FormData): Promis
   const c = id ? await db.pcfComponent.update({ where: { id }, data: parsed.data }) : await db.pcfComponent.create({ data: parsed.data });
   const label = c.kind === "PACKAGING" ? "Emballagen" : "Komponenten";
   await log(ctx, orgId, id ? "pcf.component.update" : "pcf.component.create", "PcfComponent", c.id, { name: c.name });
-  return done(orgId, id ? `${label} er gemt.` : `${label} "${c.name}" er oprettet.`);
+  return done(orgId, id ? `${label} er gemt.` : `${label} "${c.name}" er oprettet.`, c.id);
 }
 
 export async function savePcfProduct(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -239,7 +239,7 @@ export async function savePcfProduct(_prev: ActionState, fd: FormData): Promise<
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const p = id ? await db.pcfProduct.update({ where: { id }, data: parsed.data }) : await db.pcfProduct.create({ data: { ...parsed.data, companyId: companyId! } });
   await log(ctx, orgId, id ? "pcf.product.update" : "pcf.product.create", "PcfProduct", p.id, { name: p.name });
-  return done(orgId, id ? "Produktet er gemt." : `Produktet "${p.name}" er oprettet.`);
+  return done(orgId, id ? "Produktet er gemt." : `Produktet "${p.name}" er oprettet.`, p.id);
 }
 
 export async function savePcfCustomer(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -253,7 +253,7 @@ export async function savePcfCustomer(_prev: ActionState, fd: FormData): Promise
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
   const c = id ? await db.pcfCustomer.update({ where: { id }, data: parsed.data }) : await db.pcfCustomer.create({ data: { ...parsed.data, companyId: companyId! } });
   await log(ctx, orgId, id ? "pcf.customer.update" : "pcf.customer.create", "PcfCustomer", c.id, { name: c.name });
-  return done(orgId, id ? "Kunden er gemt." : `Kunden "${c.name}" er oprettet.`);
+  return done(orgId, id ? "Kunden er gemt." : `Kunden "${c.name}" er oprettet.`, c.id);
 }
 
 // ---------- Sletning ----------

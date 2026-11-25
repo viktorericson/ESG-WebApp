@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ActionForm } from "@/components/action-form";
-import { AddSection, CompanyPicker, DeleteButton, PcfForm, PcfRow, type FieldDef, type Option } from "@/components/pcf/masterdata-ui";
+import { AddSection, CompanyPicker, DeleteButton, PcfForm, PcfRow, type CreateDef, type FieldDef, type Option } from "@/components/pcf/masterdata-ui";
 import { Badge, Card, CardHeader, cx, EmptyState, PageHeader } from "@/components/ui";
 import {
   createPcfInventoryType,
@@ -133,17 +133,46 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
   );
   const del = (entity: string, id: string, confirm: string, label?: string) => <DeleteButton action={deletePcfEntity} hidden={{ ...hidden, entity, id }} confirm={confirm} label={label} />;
 
+  // Felter pr. type. Valglister kan oprette en manglende række direkte, fx en glemt underlokation under Emballage.
+  const esgLocations: Option[] = company.locations.map((l) => ({ value: l.id, label: l.name }));
+  const creates = (...c: (CreateDef | false)[]) => {
+    const list = c.filter((x): x is CreateDef => !!x);
+    return list.length ? list : undefined;
+  };
+  const siteFields = (s?: (typeof sites)[number]): FieldDef[] => [
+    { name: "name", label: "Navn", type: "text", required: !esgLocations.length, defaultValue: s?.name, placeholder: "fx Produktion & Lager", hint: esgLocations.length ? "Tom = ESG-lokationens navn" : undefined },
+    { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
+    ...(esgLocations.length ? [{ name: "locationId", label: "Kobl til ESG-lokation", type: "select", options: esgLocations, defaultValue: s?.locationId ?? "", hint: "Genbrug adresse og energidata fra ESG" } satisfies FieldDef] : []),
+    ...validityFields(s?.validFrom, s?.validTo),
+    { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: s?.note ?? "" },
+  ];
+  const newSite = (valuePrefix?: string): CreateDef | false =>
+    canEdit && { label: "Ny lokation", action: savePcfSite, fields: siteFields(), hidden: { ...hidden, companyId: company.id }, submitLabel: "Opret lokation", valuePrefix };
+  const typeFields: FieldDef[] = [{ name: "name", label: "Navn", type: "text", required: true, placeholder: "fx Kontor eller Tank" }];
+  const newType: CreateDef | false = canEdit && { label: "Ny type", action: createPcfInventoryType, fields: typeFields, hidden, submitLabel: "Opret type" };
+  const inventoryFields = (i?: (typeof inventories)[number]): FieldDef[] => [
+    { name: "siteId", label: "Lokation", type: "select", required: true, options: siteOptions, defaultValue: i?.siteId ?? (sites.length === 1 ? sites[0].id : ""), create: creates(newSite()) },
+    { name: "name", label: "Navn", type: "text", required: true, defaultValue: i?.name, placeholder: "fx Produktion AluPAC" },
+    { name: "typeId", label: "Type", type: "select", required: true, options: typeOptions, defaultValue: i?.typeId ?? types[0]?.id, create: creates(newType) },
+    ...validityFields(i?.validFrom, i?.validTo),
+    { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: i?.note ?? "" },
+  ];
+  const newInventory = (valuePrefix?: string): CreateDef | false =>
+    canEdit && { label: "Ny underlokation", action: savePcfInventory, fields: inventoryFields(), hidden, submitLabel: "Opret underlokation", valuePrefix };
+  const supplierFields = (s?: (typeof suppliers)[number]): FieldDef[] => [
+    { name: "name", label: "Navn", type: "text", required: true, defaultValue: s?.name },
+    { name: "country", label: "Land", type: "text", defaultValue: s?.country ?? "", suggestions: COUNTRIES, hint: "Bruges til at vælge emissionsfaktorer og transport" },
+    { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
+    { name: "department", label: "Afdeling", type: "text", defaultValue: s?.department ?? "" },
+    { name: "email", label: "E-mail", type: "email", defaultValue: s?.email ?? "" },
+    ...validityFields(s?.validFrom, s?.validTo),
+  ];
+  const newSupplier: CreateDef | false = canEdit && { label: "Ny leverandør", action: savePcfSupplier, fields: supplierFields(), hidden: { ...hidden, companyId: company.id }, submitLabel: "Opret leverandør" };
+
   let content: ReactNode;
   switch (tab) {
     case "sites": {
-      const esgLocations: Option[] = company.locations.map((l) => ({ value: l.id, label: l.name }));
-      const fields = (s?: (typeof sites)[number]): FieldDef[] => [
-        { name: "name", label: "Navn", type: "text", required: !esgLocations.length, defaultValue: s?.name, placeholder: "fx Produktion & Lager", hint: esgLocations.length ? "Tom = ESG-lokationens navn" : undefined },
-        { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
-        ...(esgLocations.length ? [{ name: "locationId", label: "Kobl til ESG-lokation", type: "select", options: esgLocations, defaultValue: s?.locationId ?? "", hint: "Genbrug adresse og energidata fra ESG" } satisfies FieldDef] : []),
-        ...validityFields(s?.validFrom, s?.validTo),
-        { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: s?.note ?? "" },
-      ];
+      const fields = siteFields;
       content = (
         <Table
           title="Lokationer"
@@ -177,20 +206,11 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
     }
 
     case "inventories": {
-      const fields = (i?: (typeof inventories)[number]): FieldDef[] => [
-        { name: "siteId", label: "Lokation", type: "select", required: true, options: siteOptions, defaultValue: i?.siteId ?? (sites.length === 1 ? sites[0].id : "") },
-        { name: "name", label: "Navn", type: "text", required: true, defaultValue: i?.name, placeholder: "fx Produktion AluPAC" },
-        { name: "typeId", label: "Type", type: "select", required: true, options: typeOptions, defaultValue: i?.typeId ?? types[0]?.id },
-        ...validityFields(i?.validFrom, i?.validTo),
-        { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: i?.note ?? "" },
-      ];
+      const fields = inventoryFields;
       const grid = "grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.2fr)_2rem]";
       content = (
         <div className="space-y-6">
-          {sites.length === 0 ? (
-            <NeedFirst href={href("sites")} what="en lokation" />
-          ) : (
-            <Table
+          <Table
               title="Underlokationer"
               description="Områder på en lokation, fx en produktionslinje, et lager eller en tank (Qlik: Inventories)."
               grid={grid}
@@ -217,7 +237,6 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
                 />
               ))}
             </Table>
-          )}
 
           <Card>
             <CardHeader title="Typer" description="Koncernens typer af underlokationer. Fælles for alle selskaber." />
@@ -240,7 +259,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
             </ul>
             {canEdit && (
               <AddSection label="Ny type">
-                <PcfForm action={createPcfInventoryType} fields={[{ name: "name", label: "Navn", type: "text", required: true, placeholder: "fx Kontor eller Tank" }]} hidden={hidden} submitLabel="Opret type" resetOnSuccess />
+                <PcfForm action={createPcfInventoryType} fields={typeFields} hidden={hidden} submitLabel="Opret type" resetOnSuccess />
               </AddSection>
             )}
           </Card>
@@ -259,10 +278,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
         ...inventories.map((i) => ({ value: `inventory:${i.id}`, label: i.name, group: i.site.name })),
       ];
       const grid = "grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_2rem]";
-      content =
-        sites.length === 0 ? (
-          <NeedFirst href={href("sites")} what="en lokation" />
-        ) : (
+      content = (
           <Table
             title="Kilder på lokationer og underlokationer"
             description="Hvilket forbrug, der findes hvor, fx el, varme, vand og affald (Qlik: Site/Inventory GHG Sources). Kilder på komponenter angives under Komponenter."
@@ -274,7 +290,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
               <PcfForm
                 action={createPcfSources}
                 fields={[
-                  { name: "target", label: "Lokation eller underlokation", type: "select", required: true, options: targets },
+                  { name: "target", label: "Lokation eller underlokation", type: "select", required: true, options: targets, create: creates(newSite("site:"), newInventory("inventory:")) },
                   ...validityFields(),
                   { name: "sources", label: "Kilder", type: "checkboxes", required: true, options: sourceOptions(LOCATION_SOURCES), defaultValue: ["ELECTRICITY"] },
                   { name: "note", label: "Note", type: "textarea" },
@@ -308,14 +324,7 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
     }
 
     case "suppliers": {
-      const fields = (s?: (typeof suppliers)[number]): FieldDef[] => [
-        { name: "name", label: "Navn", type: "text", required: true, defaultValue: s?.name },
-        { name: "country", label: "Land", type: "text", defaultValue: s?.country ?? "", suggestions: COUNTRIES, hint: "Bruges til at vælge emissionsfaktorer og transport" },
-        { name: "address", label: "Adresse", type: "address", defaultValue: s?.address ?? "" },
-        { name: "department", label: "Afdeling", type: "text", defaultValue: s?.department ?? "" },
-        { name: "email", label: "E-mail", type: "email", defaultValue: s?.email ?? "" },
-        ...validityFields(s?.validFrom, s?.validTo),
-      ];
+      const fields = supplierFields;
       const grid = "grid-cols-[minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_2rem]";
       content = (
         <Table
@@ -356,17 +365,14 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
       const list = components.filter((c) => c.kind === kind);
       const fields = (c?: (typeof components)[number]): FieldDef[] => [
         { name: "name", label: "Navn", type: "text", required: true, defaultValue: c?.name, placeholder: kind === "PACKAGING" ? "fx Palle, IBC-tank" : "fx Trihydrat" },
-        { name: "supplierId", label: "Leverandør", type: "select", required: true, options: supplierOptions, defaultValue: c?.supplierId },
-        { name: "inventoryId", label: "Placering (underlokation)", type: "select", required: true, options: inventoryOptions, defaultValue: c?.inventoryId, hint: "Hvor varen modtages eller opbevares" },
+        { name: "supplierId", label: "Leverandør", type: "select", required: true, options: supplierOptions, defaultValue: c?.supplierId, create: creates(newSupplier) },
+        { name: "inventoryId", label: "Placering (underlokation)", type: "select", required: true, options: inventoryOptions, defaultValue: c?.inventoryId, hint: "Hvor varen modtages eller opbevares", create: creates(newInventory()) },
         ...validityFields(c?.validFrom, c?.validTo),
         { name: "sources", label: "Kilder", type: "checkboxes", required: true, options: sourceOptions(COMPONENT_SOURCES), defaultValue: c?.sources ?? DEFAULT_COMPONENT_SOURCES },
         { name: "note", label: "Beskrivelse / note", type: "textarea", defaultValue: c?.note ?? "" },
       ];
       const grid = "grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.2fr)_2rem]";
-      content =
-        suppliers.length === 0 || inventories.length === 0 ? (
-          <NeedFirst href={href(suppliers.length === 0 ? "suppliers" : "inventories")} what={suppliers.length === 0 ? "en leverandør" : "en underlokation"} />
-        ) : (
+      content = (
           <Table
             title={label.many}
             description={kind === "PACKAGING" ? "Emballage fra leverandører (Qlik: Packaging)." : "Råvarer og dele fra leverandører, placeret i en underlokation (Qlik: Components)."}
@@ -554,19 +560,6 @@ function Table({
           {addForm}
         </AddSection>
       )}
-    </Card>
-  );
-}
-
-function NeedFirst({ href, what }: { href: string; what: string }) {
-  return (
-    <Card>
-      <EmptyState>
-        Opret først {what}.{" "}
-        <Link href={href} className="font-medium text-brand-700 hover:underline">
-          Gå dertil →
-        </Link>
-      </EmptyState>
     </Card>
   );
 }

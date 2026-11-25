@@ -1,6 +1,7 @@
 "use client";
 
-import { useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ActionForm, FieldError, SubmitButton } from "@/components/action-form";
 import { AddressInput } from "@/components/address-input";
@@ -24,6 +25,20 @@ export type FieldDef = {
   suggestions?: string[];
   defaultValue?: string | string[];
   wide?: boolean;
+  /** Valglister: opret en manglende række direkte herfra (fx en underlokation, man har glemt) */
+  create?: CreateDef[];
+};
+
+/** Formularen bag "+ Ny …" ved en valgliste. Den nye række vælges automatisk, når den er oprettet. */
+export type CreateDef = {
+  /** Knaptekst, fx "Ny underlokation" */
+  label: string;
+  action: Action;
+  fields: FieldDef[];
+  hidden: Record<string, string>;
+  submitLabel: string;
+  /** Sættes foran den nye rækkes id i valglisten, fx "inventory:" */
+  valuePrefix?: string;
 };
 
 /** Formular til én stamdatarække, bygget ud fra feltbeskrivelser */
@@ -34,6 +49,7 @@ export function PcfForm({
   submitLabel,
   resetOnSuccess,
   onDone,
+  onSuccess,
 }: {
   action: Action;
   fields: FieldDef[];
@@ -41,10 +57,11 @@ export function PcfForm({
   submitLabel: string;
   resetOnSuccess?: boolean;
   onDone?: () => void;
+  onSuccess?: (state: ActionState) => void;
 }) {
   const uid = useId();
   return (
-    <ActionForm action={action} resetOnSuccess={resetOnSuccess} className="space-y-4">
+    <ActionForm action={action} resetOnSuccess={resetOnSuccess} onSuccess={onSuccess} className="space-y-4">
       {Object.entries(hidden).map(([k, v]) => (
         <input key={k} type="hidden" name={k} value={v} />
       ))}
@@ -69,6 +86,8 @@ export function PcfForm({
                     ))}
                   </div>
                 </fieldset>
+              ) : f.type === "select" ? (
+                <SelectField id={id} field={f} />
               ) : (
                 <>
                   <Label htmlFor={id}>
@@ -76,17 +95,7 @@ export function PcfForm({
                     {f.required && <span className="text-red-600"> *</span>}
                   </Label>
                   <div className="mt-1">
-                    {f.type === "select" ? (
-                      <Select id={id} name={f.name} defaultValue={typeof dv === "string" ? dv : ""}>
-                        {!f.required && <option value="">–</option>}
-                        {f.required && !dv && (
-                          <option value="" disabled>
-                            Vælg…
-                          </option>
-                        )}
-                        <SelectOptions options={f.options ?? []} />
-                      </Select>
-                    ) : f.type === "address" ? (
+                    {f.type === "address" ? (
                       <AddressInput id={id} name={f.name} required={f.required} defaultValue={typeof dv === "string" ? dv : ""} placeholder={f.placeholder} />
                     ) : f.type === "textarea" ? (
                       <Textarea id={id} name={f.name} rows={2} defaultValue={typeof dv === "string" ? dv : ""} placeholder={f.placeholder} />
@@ -128,6 +137,100 @@ export function PcfForm({
         )}
       </div>
     </ActionForm>
+  );
+}
+
+/** Valgliste med valgfri "+ Ny …"-knapper. Feltet forbliver ukontrolleret, så formularens nulstilling virker. */
+function SelectField({ id, field: f }: { id: string; field: FieldDef }) {
+  const ref = useRef<HTMLSelectElement>(null);
+  const pick = useRef<string | null>(null);
+  const [creating, setCreating] = useState<CreateDef | null>(null);
+  const dv = typeof f.defaultValue === "string" ? f.defaultValue : "";
+
+  // Vælg den nye række, så snart den findes i listen (den kommer med, når siden genindlæses efter oprettelsen)
+  const applyPick = () => {
+    const el = ref.current;
+    const v = pick.current;
+    if (!el || !v || ![...el.options].some((o) => o.value === v)) return;
+    el.value = v;
+    pick.current = null;
+  };
+  useEffect(applyPick, [f.options]);
+
+  return (
+    <>
+      <div className="flex items-baseline justify-between gap-2">
+        <Label htmlFor={id}>
+          {f.label}
+          {f.required && <span className="text-red-600"> *</span>}
+        </Label>
+        {f.create && (
+          <span className="flex shrink-0 gap-2">
+            {f.create.map((c) => (
+              <button key={c.label} type="button" onClick={() => setCreating(c)} className="text-xs font-medium text-brand-700 hover:underline">
+                + {c.label}
+              </button>
+            ))}
+          </span>
+        )}
+      </div>
+      <div className="mt-1">
+        <Select ref={ref} id={id} name={f.name} defaultValue={dv}>
+          {!f.required && <option value="">–</option>}
+          {f.required && !dv && (
+            <option value="" disabled>
+              {f.options?.length ? "Vælg…" : f.create ? "Ingen endnu – opret en ny" : "Ingen at vælge"}
+            </option>
+          )}
+          <SelectOptions options={f.options ?? []} />
+        </Select>
+      </div>
+      {f.hint && <p className="mt-1 text-xs text-neutral-500">{f.hint}</p>}
+      {creating && (
+        <CreateDialog
+          def={creating}
+          onClose={() => setCreating(null)}
+          onCreated={(newId) => {
+            pick.current = `${creating.valuePrefix ?? ""}${newId}`;
+            setCreating(null);
+            applyPick();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+/** Lille modal med en oprettelsesformular. Lægges i <body>, så den ikke ender som en formular inde i en formular. */
+function CreateDialog({ def, onClose, onCreated }: { def: CreateDef; onClose: () => void; onCreated: (id: string) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return createPortal(
+    <dialog
+      ref={dialog}
+      aria-labelledby={titleId}
+      onClose={onClose}
+      className="m-auto w-[min(48rem,calc(100vw-2rem))] rounded-xl border border-neutral-200 p-0 shadow-2xl backdrop:bg-neutral-900/40"
+    >
+      {/* React lader hændelser boble gennem portaler: stop dem her, så den ydre formular ikke indsendes */}
+      <div onSubmit={(e) => e.stopPropagation()} className="max-h-[85vh] overflow-y-auto">
+        <div className="flex items-center justify-between gap-4 border-b border-neutral-200 px-5 py-3">
+          <h2 id={titleId} className="font-semibold">
+            {def.label}
+          </h2>
+          <button type="button" onClick={onClose} className="rounded-md px-2 py-1 text-sm text-neutral-600 hover:bg-neutral-100">
+            Luk
+          </button>
+        </div>
+        <div className="px-5 py-4">
+          <PcfForm action={def.action} fields={def.fields} hidden={def.hidden} submitLabel={def.submitLabel} onSuccess={(st) => st.id && onCreated(st.id)} />
+        </div>
+      </div>
+    </dialog>,
+    document.body,
   );
 }
 

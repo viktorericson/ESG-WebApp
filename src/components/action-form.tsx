@@ -20,18 +20,27 @@ export function ActionForm({
   className,
   confirm,
   resetOnSuccess = false,
+  onSuccess,
 }: {
   action: Action;
   children: ReactNode;
   className?: string;
   confirm?: string;
   resetOnSuccess?: boolean;
+  /** Kaldes én gang pr. vellykket indsendelse */
+  onSuccess?: (state: ActionState) => void;
 }) {
   const [state, formAction, pending] = useActionState(action, {});
   const ref = useRef<HTMLFormElement>(null);
+  const onSuccessRef = useRef(onSuccess);
+  useEffect(() => {
+    onSuccessRef.current = onSuccess;
+  });
 
   useEffect(() => {
-    if (resetOnSuccess && state.ok) ref.current?.reset();
+    if (!state.ok) return;
+    if (resetOnSuccess) ref.current?.reset();
+    onSuccessRef.current?.(state);
   }, [state, resetOnSuccess]);
 
   return (
