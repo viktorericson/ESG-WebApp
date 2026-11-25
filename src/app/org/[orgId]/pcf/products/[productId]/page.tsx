@@ -9,6 +9,7 @@ import { removePcfFactorAssignment } from "@/lib/actions/pcf-factors";
 import { copyPcfFlow } from "@/lib/actions/pcf-flow";
 import { db } from "@/lib/db";
 import { requirePcfAccess } from "@/lib/pcf/access";
+import { pcfSelection } from "@/lib/pcf/selection";
 import { FACTOR_KIND_SHORT, formatFactor, SOURCE_SEARCH_HINT, viewAssignment, type FactorView } from "@/lib/pcf/factors";
 import { deriveLines, type DerivedLine } from "@/lib/pcf/flow";
 import { loadCatalog, loadFlow, openFlow } from "@/lib/pcf/flow-server";
@@ -20,7 +21,7 @@ export default async function PcfProductFlow({ params, searchParams }: PageProps
   const { orgId, productId } = await params;
   const sp = await searchParams;
   const { access } = await requirePcfAccess(orgId);
-  const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2100 ? Number(sp.year) : new Date().getFullYear();
+  const { year } = await pcfSelection(sp);
   const opened = await openFlow(orgId, access, productId, year);
   if (!opened) notFound();
   const { product } = opened;

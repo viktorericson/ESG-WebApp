@@ -5,6 +5,7 @@ import { savePcfProduct } from "@/lib/actions/pcf-masterdata";
 import { db } from "@/lib/db";
 import { getVisibleCompanies } from "@/lib/org-data";
 import { requirePcfAccess } from "@/lib/pcf/access";
+import { pcfSelection } from "@/lib/pcf/selection";
 import { PCF_STEPS } from "@/lib/pcf/steps";
 
 export default async function PcfProducts({ params, searchParams }: PageProps<"/org/[orgId]/pcf/products">) {
@@ -13,9 +14,9 @@ export default async function PcfProducts({ params, searchParams }: PageProps<"/
   const { access } = await requirePcfAccess(orgId);
   const companies = await getVisibleCompanies(orgId, access);
   const step = PCF_STEPS.find((s) => s.slug === "products")!;
-  const company = companies.find((c) => c.id === sp.company) ?? companies[0];
+  const { year, companyId } = await pcfSelection(sp);
+  const company = companies.find((c) => c.id === companyId) ?? companies[0];
   const thisYear = new Date().getFullYear();
-  const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2100 ? Number(sp.year) : thisYear;
   const base = `/org/${orgId}/pcf/products`;
 
   if (!company) {
@@ -35,7 +36,7 @@ export default async function PcfProducts({ params, searchParams }: PageProps<"/
     orderBy: { name: "asc" },
     include: { flows: { select: { year: true, updatedAt: true, _count: { select: { nodes: true, lines: true } } }, orderBy: { year: "desc" } } },
   });
-  const years = [...new Set([thisYear + 1, thisYear, thisYear - 1, thisYear - 2, ...products.flatMap((p) => p.flows.map((f) => f.year))])].sort((a, b) => b - a);
+  const years = [...new Set([thisYear + 1, thisYear, thisYear - 1, thisYear - 2, year, ...products.flatMap((p) => p.flows.map((f) => f.year))])].sort((a, b) => b - a);
 
   return (
     <>

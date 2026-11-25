@@ -6,6 +6,7 @@ import { Badge, buttonStyles, Card, CardHeader, cx, EmptyState, PageHeader } fro
 import { deletePcfAllocationKey, savePcfAllocationKey, savePcfOutput } from "@/lib/actions/pcf-reporting";
 import { db } from "@/lib/db";
 import { requirePcfAccess } from "@/lib/pcf/access";
+import { pcfSelection } from "@/lib/pcf/selection";
 import { keyShare, valueKey } from "@/lib/pcf/calc";
 import { FACTOR_KIND_SHORT, formatFactor } from "@/lib/pcf/factors";
 import { loadReport } from "@/lib/pcf/report-server";
@@ -17,7 +18,7 @@ export default async function PcfProductReport({ params, searchParams }: PagePro
   const { orgId, productId } = await params;
   const sp = await searchParams;
   const { access } = await requirePcfAccess(orgId);
-  const year = Number(sp.year) >= 2000 && Number(sp.year) <= 2100 ? Number(sp.year) : new Date().getFullYear();
+  const { year } = await pcfSelection(sp);
   const product = await db.pcfProduct.findFirst({ where: { id: productId, archivedAt: null, company: { organizationId: orgId } } });
   if (!product || !access.canViewCompany(product.companyId)) notFound();
   const canEdit = access.canEditCompany(product.companyId);

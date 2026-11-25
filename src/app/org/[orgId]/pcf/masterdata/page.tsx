@@ -19,6 +19,7 @@ import {
 import { db } from "@/lib/db";
 import { getVisibleCompanies } from "@/lib/org-data";
 import { requirePcfAccess } from "@/lib/pcf/access";
+import { pcfSelection } from "@/lib/pcf/selection";
 import {
   COMPONENT_SOURCES,
   dateInput,
@@ -68,7 +69,8 @@ export default async function PcfMasterdata({ params, searchParams }: PageProps<
     );
   }
 
-  const company = companies.find((c) => c.id === sp.company) ?? companies[0];
+  const { companyId } = await pcfSelection(sp);
+  const company = companies.find((c) => c.id === companyId) ?? companies[0];
   const tab: Tab = TABS.find((t) => t.key === sp.tab)?.key ?? "sites";
   const canEdit = access.canEditCompany(company.id);
   const base = `/org/${orgId}/pcf/masterdata`;

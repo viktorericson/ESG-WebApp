@@ -7,6 +7,7 @@ import { deletePcfCustomFactor, removePcfFactorAssignment, savePcfCustomFactor, 
 import { db } from "@/lib/db";
 import { getVisibleCompanies } from "@/lib/org-data";
 import { requirePcfAccess } from "@/lib/pcf/access";
+import { pcfSelection } from "@/lib/pcf/selection";
 import { FACTOR_KIND_SHORT, formatFactor, SOURCE_SEARCH_HINT, viewAssignment, type FactorView } from "@/lib/pcf/factors";
 import { isActive, PCF_SOURCE_LABELS } from "@/lib/pcf/masterdata";
 import { PCF_STEPS } from "@/lib/pcf/steps";
@@ -35,9 +36,9 @@ export default async function PcfFactors({ params, searchParams }: PageProps<"/o
   const companies = await getVisibleCompanies(orgId, access);
   const step = PCF_STEPS.find((s) => s.slug === "factors")!;
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "lines";
-  const company = companies.find((c) => c.id === sp.company) ?? companies[0];
+  const { year, companyId } = await pcfSelection(sp);
+  const company = companies.find((c) => c.id === companyId) ?? companies[0];
   const base = `/org/${orgId}/pcf/factors`;
-  const year = new Date().getFullYear();
   const today = new Date();
 
   const versions = await db.pcfLibraryVersion.findMany({ where: { isCurrent: true }, orderBy: { library: "asc" } });
