@@ -3,7 +3,10 @@
 import "@xyflow/react/dist/style.css";
 import {
   Background,
+  BaseEdge,
   Controls,
+  EdgeLabelRenderer,
+  getBezierPath,
   Handle,
   MarkerType,
   Position,
@@ -14,11 +17,12 @@ import {
   useReactFlow,
   type Connection,
   type Edge,
+  type EdgeProps,
   type Node,
   type NodeProps,
 } from "@xyflow/react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
+import { createContext, use, useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import { savePcfFlow } from "@/lib/actions/pcf-flow";
 import { autoLayout, canConnect, validateFlow, type ComponentInfo, type FlowCatalog, type FlowNode, type InventoryInfo, type SiteInfo } from "@/lib/pcf/flow";
 import { PCF_SOURCE_LABELS } from "@/lib/pcf/masterdata";
@@ -32,6 +36,9 @@ type FlowNodeData = StepData | ComponentData;
 type RFNode = Node<FlowNodeData>;
 
 const DND_TYPE = "application/x-pcf-flow";
+
+/** Om brugeren må redigere, og hvilken pil musen er over (styrer slet-knapperne i noder og pile) */
+const EditContext = createContext<{ canEdit: boolean; hoveredEdge: string | null }>({ canEdit: false, hoveredEdge: null });
 
 export function FlowEditor(props: { orgId: string; flowId: string; catalog: CatalogData; initialNodes: FlowNode[]; initialEdges: { from: string; to: string }[]; canEdit: boolean }) {
   return (
@@ -63,7 +70,8 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
     },
     [cat],
   );
-  const toEdge = (e: { from: string; to: string }): Edge => ({ id: `${e.from}>${e.to}`, source: e.from, target: e.to, markerEnd: { type: MarkerType.ArrowClosed }, deletable: canEdit });
+  const toEdge = (e: { from: string; to: string }): Edge => ({ id: `${e.from}>${e.to}`, type: "deletable", source: e.from, target: e.to, markerEnd: { type: MarkerType.ArrowClosed }, deletable: canEdit });
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<RFNode>(initialNodes.map(toRF));
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>(initialEdges.map(toEdge));
@@ -179,6 +187,9 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
     setTimeout(() => rf.fitView({ padding: 0.2, duration: 300 }), 50);
   };
 
+  const selectedCount = nodes.filter((n) => n.selected).length + edges.filter((e) => e.selected).length;
+  const deleteSelected = () => rf.deleteElements({ nodes: nodes.filter((n) => n.selected).map((n) => ({ id: n.id })), edges: edges.filter((e) => e.selected).map((e) => ({ id: e.id })) });
+
   const shownNodes = useMemo(() => nodes.map((n) => (issueIds.has(n.id) === n.data.issue ? n : { ...n, data: { ...n.data, issue: issueIds.has(n.id) } })), [nodes, issueIds]);
 
   return (
@@ -187,11 +198,23 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
       <div className={cx("space-y-3", !canEdit && "lg:col-span-2")}>
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {canEdit && (
-            <button type="button" onClick={tidy} disabled={nodes.length === 0} className="rounded-md border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
-              Ryd op
-            </button>
+            <>
+              <button type="button" onClick={tidy} disabled={nodes.length === 0} className="rounded-md border border-neutral-300 bg-white px-3 py-1.5 font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50">
+                Ryd op
+              </button>
+              <button
+                type="button"
+                onClick={deleteSelected}
+                disabled={selectedCount === 0}
+                className="rounded-md border border-neutral-300 bg-white px-3 py-1.5 font-medium text-red-700 hover:bg-red-50 disabled:text-neutral-400 disabled:opacity-60 disabled:hover:bg-white"
+              >
+                Slet markerede{selectedCount > 0 ? ` (${selectedCount})` : ""}
+              </button>
+            </>
           )}
-          <span className="text-neutral-500">{canEdit ? "Træk eller klik i listen for at tilføje. Træk fra ● til et procestrin for at forbinde. Markér og tryk Delete for at fjerne." : "Kun visning."}</span>
+          <span className="text-neutral-500">
+            {canEdit ? "Træk eller klik i listen for at tilføje. Træk fra ● til et procestrin for at forbinde. Slet med × på et element eller en pil, eller markér og tryk Delete." : "Kun visning."}
+          </span>
           {canEdit && (
             <span className={cx("ml-auto text-xs", status === "error" ? "text-red-700" : "text-neutral-500")} aria-live="polite">
               {status === "saving" ? "Gemmer…" : status === "dirty" ? "Ændret" : status === "error" ? (error ?? "Kunne ikke gemme") : "Gemt"}
@@ -199,10 +222,14 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
           )}
         </div>
         <div ref={wrapper} className="h-[34rem] overflow-hidden rounded-lg border border-neutral-200 bg-neutral-50" onDragOver={(e) => e.preventDefault()} onDrop={canEdit ? onDrop : undefined}>
+          <EditContext value={{ canEdit, hoveredEdge }}>
           <ReactFlow
             nodes={shownNodes}
             edges={edges}
             nodeTypes={NODE_TYPES}
+            edgeTypes={EDGE_TYPES}
+            onEdgeMouseEnter={(_, e) => setHoveredEdge(e.id)}
+            onEdgeMouseLeave={() => setHoveredEdge(null)}
             onNodesChange={(ch) => {
               onNodesChange(ch);
               if (ch.some((c) => c.type === "remove" || (c.type === "position" && c.dragging === false))) markDirty();
@@ -225,6 +252,7 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
             <Background gap={20} size={1} />
             <Controls showInteractive={false} />
           </ReactFlow>
+          </EditContext>
         </div>
         {nodes.length === 0 && canEdit && <p className="text-sm text-neutral-600">Start med at vælge det procestrin (underlokation), hvor produktet bliver færdigt, og tilføj derefter komponenterne, der indgår.</p>}
         {issues.length > 0 && (
@@ -241,10 +269,67 @@ function Editor({ orgId, flowId, catalog, initialNodes, initialEdges, canEdit }:
   );
 }
 
-function StepNode({ data, selected }: NodeProps<Node<StepData>>) {
+/** × i hjørnet af et element. Vises ved hover eller når elementet er markeret. */
+function DeleteNodeButton({ id, label, selected }: { id: string; label: string; selected: boolean }) {
+  const { canEdit } = use(EditContext);
+  const rf = useReactFlow();
+  if (!canEdit) return null;
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        rf.deleteElements({ nodes: [{ id }] });
+      }}
+      aria-label={`Fjern ${label} fra flowet`}
+      title="Fjern fra flowet"
+      className={cx(
+        "nodrag nopan absolute -right-2.5 -top-2.5 flex size-6 items-center justify-center rounded-full border border-neutral-300 bg-white text-sm leading-none text-neutral-500 shadow-sm transition-opacity hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus-visible:opacity-100",
+        selected ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+      )}
+    >
+      ×
+    </button>
+  );
+}
+
+/** Pil med × på midten (ved hover eller markering), så den kan fjernes */
+function DeletableEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, style, selected }: EdgeProps) {
+  const { canEdit, hoveredEdge } = use(EditContext);
+  const rf = useReactFlow();
+  const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  const show = canEdit && (selected || hoveredEdge === id);
+  return (
+    <>
+      <BaseEdge id={id} path={path} markerEnd={markerEnd} style={{ ...style, strokeWidth: selected ? 2 : 1.5, stroke: selected ? "var(--color-brand-600, #2f6f4e)" : undefined }} />
+      {canEdit && (
+        <EdgeLabelRenderer>
+          <button
+            type="button"
+            onClick={() => rf.deleteElements({ edges: [{ id }] })}
+            aria-label="Fjern pilen"
+            title="Fjern pilen"
+            style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`, pointerEvents: "all" }}
+            className={cx(
+              "nodrag nopan absolute flex size-5 items-center justify-center rounded-full border border-neutral-300 bg-white text-xs leading-none text-neutral-500 shadow-sm transition-opacity hover:border-red-300 hover:bg-red-50 hover:text-red-700 focus-visible:opacity-100",
+              show ? "opacity-100" : "opacity-0 hover:opacity-100",
+            )}
+          >
+            ×
+          </button>
+        </EdgeLabelRenderer>
+      )}
+    </>
+  );
+}
+
+const EDGE_TYPES = { deletable: DeletableEdge };
+
+function StepNode({ id, data, selected }: NodeProps<Node<StepData>>) {
   const inv = data.inventory;
   return (
-    <div className={cx("w-56 rounded-lg border-2 bg-white px-3 py-2 shadow-sm", selected ? "border-brand-600" : data.issue ? "border-amber-400" : "border-brand-200")}>
+    <div className={cx("group relative w-56 rounded-lg border-2 bg-white px-3 py-2 shadow-sm", selected ? "border-brand-600" : data.issue ? "border-amber-400" : "border-brand-200")}>
+      <DeleteNodeButton id={id} label={inv?.name ?? "procestrinnet"} selected={!!selected} />
       <Handle type="target" position={Position.Left} className="!size-3 !border-2 !border-white !bg-brand-600" />
       <p className="text-[10px] font-semibold uppercase tracking-wider text-brand-700">Procestrin</p>
       <p className="font-medium leading-tight">{inv?.name ?? "Findes ikke længere"}</p>
@@ -263,10 +348,11 @@ function StepNode({ data, selected }: NodeProps<Node<StepData>>) {
   );
 }
 
-function ComponentNode({ data, selected }: NodeProps<Node<ComponentData>>) {
+function ComponentNode({ id, data, selected }: NodeProps<Node<ComponentData>>) {
   const c = data.component;
   return (
-    <div className={cx("w-52 rounded-lg border bg-white px-3 py-2 shadow-sm", selected ? "border-brand-600 ring-1 ring-brand-600" : data.issue ? "border-amber-400" : "border-neutral-300")}>
+    <div className={cx("group relative w-52 rounded-lg border bg-white px-3 py-2 shadow-sm", selected ? "border-brand-600 ring-1 ring-brand-600" : data.issue ? "border-amber-400" : "border-neutral-300")}>
+      <DeleteNodeButton id={id} label={c?.name ?? "komponenten"} selected={!!selected} />
       <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">{c?.packaging ? "Emballage" : "Komponent"}</p>
       <p className="font-medium leading-tight">{c?.name ?? "Findes ikke længere"}</p>
       {c && (
