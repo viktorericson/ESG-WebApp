@@ -95,6 +95,11 @@ export function consolidate(parts: CompanyPart[], opts: { reportingCompanyId: st
     if (!s3.included) continue;
     scope3.included = true;
     scope3.lines.push(...s3.lines.map((l) => ({ ...l, label: parts.length > 1 ? `${p.name}: ${l.label}` : l.label })));
+    for (const g of s3.groups) {
+      const same = scope3.groups.find((x) => x.category === g.category && x.name === g.name);
+      if (same) same.tCO2e += g.tCO2e;
+      else scope3.groups.push({ ...g });
+    }
     for (const [c, t] of Object.entries(s3.byCategory)) scope3.byCategory[Number(c)] = (scope3.byCategory[Number(c)] ?? 0) + t;
     scope3.relevant = [...new Set([...scope3.relevant, ...s3.relevant])].sort((a, b) => a - b);
     scope3.notRelevant = [...new Set([...scope3.notRelevant, ...s3.notRelevant])].filter((c) => !scope3.relevant.includes(c)).sort((a, b) => a - b);
@@ -103,6 +108,7 @@ export function consolidate(parts: CompanyPart[], opts: { reportingCompanyId: st
     if (s3.boundary) scope3.boundary = [scope3.boundary, prefix + s3.boundary].filter(Boolean).join("\n");
   }
   scope3.notRelevant = scope3.notRelevant.filter((c) => !scope3.relevant.includes(c));
+  scope3.groups.sort((a, b) => a.category - b.category || a.name.localeCompare(b.name, "da"));
   scope3.totalT = scope3.lines.reduce((s, l) => s + l.tCO2e, 0);
 
   return {

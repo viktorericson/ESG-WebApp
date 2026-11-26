@@ -13,20 +13,20 @@ datasource db {
 // ---------- Brugere og login ----------
 
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  createdAt DateTime @default(now())
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  createdAt     DateTime  @default(now())
   /// Sidste gang brugeren loggede ind via et login-link
-  lastLoginAt DateTime?
+  lastLoginAt   DateTime?
   /// Spærret af platformens ejer: kan ikke logge ind, og eksisterende sessioner virker ikke
-  disabledAt  DateTime?
+  disabledAt    DateTime?
   /// Platform-admin givet i appen. Platformens ejere (PLATFORM_ADMIN_EMAILS) er altid admin.
-  platformAdmin Boolean @default(false)
+  platformAdmin Boolean   @default(false)
 
   sessions            Session[]
   memberships         Membership[]
-  invitationsSent     Invitation[] @relation("InvitedBy")
+  invitationsSent     Invitation[]        @relation("InvitedBy")
   auditLogs           AuditLog[]
   moduleEdits         ModuleData[]
   attachments         Attachment[]
@@ -35,13 +35,14 @@ model User {
   adminActions        AdminLog[]
   impersonations      Session[]           @relation("Impersonator")
   moduleComments      ModuleComment[]
+  scope3Documents     Scope3Document[]
 }
 
 /// Handlinger foretaget i platformens admin-dashboard (på tværs af koncerner)
 model AdminLog {
   id         String   @id @default(cuid())
   actorId    String?
-  action     String   // fx user.disable
+  action     String // fx user.disable
   targetType String
   targetId   String
   data       Json?
@@ -53,11 +54,11 @@ model AdminLog {
 }
 
 model Session {
-  id        String   @id @default(cuid())
-  tokenHash String   @unique
-  userId    String
-  expiresAt DateTime
-  createdAt DateTime @default(now())
+  id             String   @id @default(cuid())
+  tokenHash      String   @unique
+  userId         String
+  expiresAt      DateTime
+  createdAt      DateTime @default(now())
   /// Sat, når en platform-admin er logget ind som brugeren ("Log ind som")
   impersonatorId String?
 
@@ -69,13 +70,13 @@ model Session {
 
 /// Engangs-login-link sendt pr. mail
 model LoginToken {
-  id        String    @id @default(cuid())
-  tokenHash String    @unique
-  email     String
+  id         String    @id @default(cuid())
+  tokenHash  String    @unique
+  email      String
   redirectTo String?
-  expiresAt DateTime
-  usedAt    DateTime?
-  createdAt DateTime  @default(now())
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
 
   @@index([email])
 }
@@ -84,13 +85,13 @@ model LoginToken {
 
 /// En koncern/kunde. Al data er isoleret pr. organisation.
 model Organization {
-  id        String   @id @default(cuid())
-  name      String
-  createdAt DateTime @default(now())
+  id               String    @id @default(cuid())
+  name             String
+  createdAt        DateTime  @default(now())
   /// Logo til eksporterede rapporter (PNG/JPEG i fil-lagringen)
-  logoKey         String?
-  logoContentType String?
-  logoUpdatedAt   DateTime?
+  logoKey          String?
+  logoContentType  String?
+  logoUpdatedAt    DateTime?
   /// Rapportfarve (hex, fx "1B4528") – erstatter skabelonens grønne i eksporten
   brandColor       String?
   /// Forsidefoto til eksporterede rapporter (PNG/JPEG i fil-lagringen)
@@ -108,25 +109,26 @@ model Organization {
   /// Årsag fra seneste mislykkede tjek (fx "unreachable", "not_found")
   licenseError     String?
   /// Moduler, platform-admin har slået til for koncernen (samme licens)
-  esgEnabled       Boolean @default(true)
-  pcfEnabled       Boolean @default(false)
+  esgEnabled       Boolean   @default(true)
+  pcfEnabled       Boolean   @default(false)
 
-  companies   Company[]
-  memberships Membership[]
-  invitations Invitation[]
-  periods     ReportingPeriod[]
-  auditLogs   AuditLog[]
-  factorSets  FactorSet[]
+  companies         Company[]
+  memberships       Membership[]
+  invitations       Invitation[]
+  periods           ReportingPeriod[]
+  auditLogs         AuditLog[]
+  factorSets        FactorSet[]
   pcfInventoryTypes PcfInventoryType[]
   pcfCustomFactors  PcfCustomFactor[]
+  scope3Groups      Scope3Group[]
 
   @@index([licenseKey])
 }
 
 enum LegalForm {
-  PMV       // Personligt ejet mindre virksomhed
+  PMV // Personligt ejet mindre virksomhed
   ENKELTMAND
-  IS        // Interessentskab
+  IS // Interessentskab
   APS
   AS
   KS
@@ -148,13 +150,13 @@ model Company {
   createdAt      DateTime   @default(now())
   archivedAt     DateTime?
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  parent       Company?     @relation("CompanyTree", fields: [parentId], references: [id], onDelete: SetNull)
-  children     Company[]    @relation("CompanyTree")
-  locations    Location[]
-  memberships  Membership[]
-  invitations  Invitation[]
-  reportsAsReporting Report[]        @relation("ReportingCompany")
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  parent             Company?            @relation("CompanyTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children           Company[]           @relation("CompanyTree")
+  locations          Location[]
+  memberships        Membership[]
+  invitations        Invitation[]
+  reportsAsReporting Report[]            @relation("ReportingCompany")
   reportLinks        ReportCompany[]
   moduleData         ModuleData[]
   moduleComments     ModuleComment[]
@@ -163,6 +165,7 @@ model Company {
   pcfSuppliers       PcfSupplier[]
   pcfProducts        PcfProduct[]
   pcfCustomers       PcfCustomer[]
+  scope3Suppliers    Scope3Supplier[]
 
   @@unique([organizationId, cvr])
   @@index([parentId])
@@ -170,29 +173,29 @@ model Company {
 
 /// Lokation/facilitet som selskabet ejer, lejer eller driver/forvalter
 model Location {
-  id        String          @id @default(cuid())
-  companyId String
-  name      String          // fx Kontor, Lager, Industrianlæg
-  address   String
-  function  String?
-  control   LocationControl @default(EJER)
+  id              String          @id @default(cuid())
+  companyId       String
+  name            String // fx Kontor, Lager, Industrianlæg
+  address         String
+  function        String?
+  control         LocationControl @default(EJER)
   /// Geolokation (B1 pkt. 27e vi–vii), WGS84 decimalgrader
-  latitude  Float?
-  longitude Float?
+  latitude        Float?
+  longitude       Float?
   /// BFE-nummer på den samlede faste ejendom (Matriklen). Tom = grunden findes ud fra koordinaterne.
-  bfeNumber String?
+  bfeNumber       String?
   /// Driftsperiode – tom slutdato betyder i drift
   operationalFrom DateTime?
   operationalTo   DateTime?
-  createdAt DateTime        @default(now())
-  archivedAt DateTime?
+  createdAt       DateTime        @default(now())
+  archivedAt      DateTime?
 
-  company     Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  memberships Membership[]
-  invitations Invitation[]
-  moduleData  ModuleData[]
+  company        Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  memberships    Membership[]
+  invitations    Invitation[]
+  moduleData     ModuleData[]
   moduleComments ModuleComment[]
-  pcfSites    PcfSite[]
+  pcfSites       PcfSite[]
 
   @@index([companyId])
 }
@@ -212,14 +215,17 @@ model ReportingPeriod {
   endDate        DateTime
   createdAt      DateTime @default(now())
 
-  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  reports      Report[]
-  moduleData   ModuleData[]
-  moduleComments ModuleComment[]
-  submissions  CompanySubmission[]
+  organization     Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  reports          Report[]
+  moduleData       ModuleData[]
+  moduleComments   ModuleComment[]
+  submissions      CompanySubmission[]
+  scope3Contacts   Scope3SupplierContact[]
+  scope3Documents  Scope3Document[]
+  scope3Quantities Scope3ItemQuantity[]
   /// Faktorsæt beregningerne for året bruger. Tom = standardsættet.
-  factorSetId  String?
-  factorSet    FactorSet?   @relation(fields: [factorSetId], references: [id], onDelete: SetNull)
+  factorSetId      String?
+  factorSet        FactorSet?              @relation(fields: [factorSetId], references: [id], onDelete: SetNull)
 
   @@unique([organizationId, year])
 }
@@ -229,12 +235,12 @@ model ReportingPeriod {
 // så samme data kan indgå i både en koncernrapport og fx en individuel rapport for et datterselskab.
 
 enum ReportModule {
-  BASIC                   // Basismodul (B1–B11)
+  BASIC // Basismodul (B1–B11)
   BASIC_AND_COMPREHENSIVE // Basismodul + Udvidet Modul (B + C1–C9)
 }
 
 enum ReportBasis {
-  INDIVIDUAL   // kun det rapporterende selskab
+  INDIVIDUAL // kun det rapporterende selskab
   CONSOLIDATED // rapporterende selskab + udvalgte datterselskaber
 }
 
@@ -305,10 +311,10 @@ model ReportCompany {
 // ---------- Adgang ----------
 
 enum Role {
-  ORG_ADMIN            // Koncernadmin: alt i organisationen
-  COMPANY_MANAGER      // Selskabsansvarlig: ét selskab + dets lokationer
+  ORG_ADMIN // Koncernadmin: alt i organisationen
+  COMPANY_MANAGER // Selskabsansvarlig: ét selskab + dets lokationer
   LOCATION_CONTRIBUTOR // Lokationsbidragyder: én lokation
-  VIEWER               // Læser/revisor: alt read-only
+  VIEWER // Læser/revisor: alt read-only
 }
 
 /// Scope: ORG_ADMIN/VIEWER → kun organizationId. COMPANY_MANAGER → companyId. LOCATION_CONTRIBUTOR → locationId.
@@ -357,7 +363,7 @@ model AuditLog {
   id             String   @id @default(cuid())
   organizationId String
   userId         String?
-  action         String   // fx company.create
+  action         String // fx company.create
   entityType     String
   entityId       String
   data           Json?
@@ -376,14 +382,14 @@ model AuditLog {
 enum ModuleStatus {
   NOT_STARTED
   IN_PROGRESS
-  COMPLETED    // markeret færdig af brugeren (alle krævede felter udfyldt eller begrundet)
+  COMPLETED // markeret færdig af brugeren (alle krævede felter udfyldt eller begrundet)
   NOT_RELEVANT // hele modulet er ikke relevant, med begrundelse
 }
 
 model ModuleData {
   id          String       @id @default(cuid())
   periodId    String
-  moduleKey   String       // fx "company.general"
+  moduleKey   String // fx "company.general"
   /// "company:<id>" eller "location:<id>" – én kolonne, så unik-nøglen virker uden NULL-problemer
   targetKey   String
   companyId   String
@@ -546,18 +552,18 @@ enum PcfSource {
 
 /// Lokation i PCF. Kan kobles til selskabets ESG-lokation, så adresse og energidata kan genbruges.
 model PcfSite {
-  id          String    @id @default(cuid())
-  companyId   String
-  locationId  String?
-  name        String
-  address     String?
-  note        String?
-  validFrom   DateTime
-  validTo     DateTime?
-  createdAt   DateTime  @default(now())
+  id         String    @id @default(cuid())
+  companyId  String
+  locationId String?
+  name       String
+  address    String?
+  note       String?
+  validFrom  DateTime
+  validTo    DateTime?
+  createdAt  DateTime  @default(now())
 
-  company     Company        @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  location    Location?      @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  company     Company               @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  location    Location?             @relation(fields: [locationId], references: [id], onDelete: SetNull)
   inventories PcfInventory[]
   sources     PcfSourceAssignment[]
 
@@ -580,17 +586,17 @@ model PcfInventoryType {
 
 /// Underlokation (Qlik: Inventory), fx "Produktion AluPAC" eller "Saltsyre tank"
 model PcfInventory {
-  id         String    @id @default(cuid())
-  siteId     String
-  typeId     String
-  name       String
-  note       String?
-  validFrom  DateTime
-  validTo    DateTime?
-  createdAt  DateTime  @default(now())
+  id        String    @id @default(cuid())
+  siteId    String
+  typeId    String
+  name      String
+  note      String?
+  validFrom DateTime
+  validTo   DateTime?
+  createdAt DateTime  @default(now())
 
-  site       PcfSite              @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  type       PcfInventoryType     @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  site       PcfSite               @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  type       PcfInventoryType      @relation(fields: [typeId], references: [id], onDelete: Restrict)
   components PcfComponent[]
   sources    PcfSourceAssignment[]
   flowNodes  PcfFlowNode[]
@@ -609,8 +615,8 @@ model PcfSourceAssignment {
   validTo     DateTime?
   createdAt   DateTime  @default(now())
 
-  site      PcfSite?      @relation(fields: [siteId], references: [id], onDelete: Cascade)
-  inventory PcfInventory? @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  site      PcfSite?              @relation(fields: [siteId], references: [id], onDelete: Cascade)
+  inventory PcfInventory?         @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
   factors   PcfFactorAssignment[]
 
   @@index([siteId])
@@ -654,8 +660,8 @@ model PcfComponent {
   validTo     DateTime?
   createdAt   DateTime         @default(now())
 
-  supplier  PcfSupplier  @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  inventory PcfInventory @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
+  supplier  PcfSupplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  inventory PcfInventory          @relation(fields: [inventoryId], references: [id], onDelete: Cascade)
   factors   PcfFactorAssignment[]
   flowNodes PcfFlowNode[]
 
@@ -664,11 +670,11 @@ model PcfComponent {
 }
 
 model PcfProduct {
-  id        String   @id @default(cuid())
-  companyId String
-  name      String
-  note      String?
-  createdAt DateTime @default(now())
+  id         String    @id @default(cuid())
+  companyId  String
+  name       String
+  note       String?
+  createdAt  DateTime  @default(now())
   archivedAt DateTime?
 
   company Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
@@ -697,21 +703,21 @@ model PcfCustomer {
 
 enum PcfLibrary {
   KLIMAKOMPASSET // Energistyrelsen, scope 1/2/3 pr. enhed, alle lande
-  BR18           // Bygningsreglementets Tabel 7 (byggevarer), livscyklusmoduler pr. deklareret enhed
-  BCD            // Den Store Klimadatabase (CONCITO), kg CO2e pr. kg fødevare
+  BR18 // Bygningsreglementets Tabel 7 (byggevarer), livscyklusmoduler pr. deklareret enhed
+  BCD // Den Store Klimadatabase (CONCITO), kg CO2e pr. kg fødevare
 }
 
 model PcfLibraryVersion {
-  id         String     @id @default(cuid())
-  library    PcfLibrary
-  version    String
-  fileName   String?
+  id          String     @id @default(cuid())
+  library     PcfLibrary
+  version     String
+  fileName    String?
   /// Licens/kreditering, der skal med i eksporten (fx CONCITO CC BY 4.0)
   attribution String?
-  sourceUrl  String?
-  isCurrent  Boolean    @default(false)
-  rowCount   Int        @default(0)
-  importedAt DateTime   @default(now())
+  sourceUrl   String?
+  isCurrent   Boolean    @default(false)
+  rowCount    Int        @default(0)
+  importedAt  DateTime   @default(now())
 
   kkFactors   PcfFactorKK[]
   br18Factors PcfFactorBR18[]
@@ -740,6 +746,7 @@ model PcfFactorKK {
 
   version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
   assignments PcfFactorAssignment[]
+  scope3Uses  Scope3ItemFactor[]
 
   @@unique([versionId, year, key])
   @@index([versionId, year, country])
@@ -747,25 +754,26 @@ model PcfFactorKK {
 
 /// BR18 Tabel 7: GWP (kg CO2e) pr. deklareret enhed for livscyklusmodulerne
 model PcfFactorBR18 {
-  id            String  @id @default(cuid())
-  versionId     String
-  code          String  // fx #B1318
-  dataType      String  // Branche data, Generisk data, Dansk generisk data, Standardværdi
-  nameDk        String
-  nameOrig      String?
-  a1a3          Float   @default(0)
-  c3            Float   @default(0)
-  c4            Float   @default(0)
-  d             Float   @default(0)
+  id             String  @id @default(cuid())
+  versionId      String
+  code           String // fx #B1318
+  dataType       String // Branche data, Generisk data, Dansk generisk data, Standardværdi
+  nameDk         String
+  nameOrig       String?
+  a1a3           Float   @default(0)
+  c3             Float   @default(0)
+  c4             Float   @default(0)
+  d              Float   @default(0)
   declaredFactor Float?
-  declaredUnit  String?
-  massFactor    Float?
-  massUnit      String?
-  url           String?
-  comment       String?
+  declaredUnit   String?
+  massFactor     Float?
+  massUnit       String?
+  url            String?
+  comment        String?
 
   version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
   assignments PcfFactorAssignment[]
+  scope3Uses  Scope3ItemFactor[]
 
   @@unique([versionId, code])
 }
@@ -774,8 +782,8 @@ model PcfFactorBR18 {
 model PcfFactorBCD {
   id          String  @id @default(cuid())
   versionId   String
-  code        String  // fx Ra00001
-  country     String  // DK, GB, NL, FR, ES
+  code        String // fx Ra00001
+  country     String // DK, GB, NL, FR, ES
   nameDk      String
   nameEn      String?
   category    String?
@@ -790,6 +798,7 @@ model PcfFactorBCD {
 
   version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
   assignments PcfFactorAssignment[]
+  scope3Uses  Scope3ItemFactor[]
 
   @@unique([versionId, country, code])
 }
@@ -810,6 +819,7 @@ model PcfCustomFactor {
 
   organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   assignments  PcfFactorAssignment[]
+  scope3Uses   Scope3ItemFactor[]
 
   @@index([organizationId])
 }
@@ -817,7 +827,7 @@ model PcfCustomFactor {
 /// Faktor knyttet til en PCF-linje: en kilde på en site/inventory, eller en kilde på en komponent.
 /// Præcis én faktor-reference er sat. En linje kan have flere faktorer (fx flere affaldstyper).
 model PcfFactorAssignment {
-  id                 String     @id @default(cuid())
+  id                 String      @id @default(cuid())
   sourceAssignmentId String?
   componentId        String?
   componentSource    PcfSource?
@@ -829,7 +839,7 @@ model PcfFactorAssignment {
   bcdFactorId        String?
   customFactorId     String?
   note               String?
-  createdAt          DateTime   @default(now())
+  createdAt          DateTime    @default(now())
 
   values           PcfLineValue[]
   sourceAssignment PcfSourceAssignment? @relation(fields: [sourceAssignmentId], references: [id], onDelete: Cascade)
@@ -849,17 +859,17 @@ model PcfFactorAssignment {
 
 /// Procesflow for et produkt i et rapporteringsår
 model PcfFlow {
-  id        String   @id @default(cuid())
-  productId String
-  year      Int
+  id             String   @id @default(cuid())
+  productId      String
+  year           Int
   /// Produceret mængde i året (Qlik: Apply PCF reporting values → Product)
   outputUnit     String?
   outputQuantity Float?
   /// kg pr. outputenhed, så PCF også kan vises pr. kg
   kgPerUnit      Float?
   outputNote     String?
-  updatedAt DateTime @updatedAt
-  createdAt DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  createdAt      DateTime @default(now())
 
   product PcfProduct         @relation(fields: [productId], references: [id], onDelete: Cascade)
   nodes   PcfFlowNode[]
@@ -872,7 +882,7 @@ model PcfFlow {
 }
 
 enum PcfFlowNodeKind {
-  STEP      // procestrin = en underlokation
+  STEP // procestrin = en underlokation
   COMPONENT // komponent/emballage, der indgår i et trin
 }
 
@@ -926,9 +936,9 @@ model PcfFlowLine {
 // ---------- PCF: rapporteringsværdier (Qlik: Apply PCF reporting values) ----------
 
 enum PcfAllocationMethod {
-  DIRECT  // mængden angives direkte for produktet
+  DIRECT // mængden angives direkte for produktet
   PERCENT // en procentdel af en total (fx lokationens samlede el)
-  KEY     // total × produktets andel efter en fordelingsnøgle (fx masse)
+  KEY // total × produktets andel efter en fordelingsnøgle (fx masse)
 }
 
 /// Fordelingsnøgle, fx "Masseandel": produktet 1.416,1 ton af 12.142 ton i alt
@@ -968,4 +978,142 @@ model PcfLineValue {
   key        PcfAllocationKey?   @relation(fields: [keyId], references: [id], onDelete: SetNull)
 
   @@unique([flowId, lineKey, assignmentId])
+}
+
+// ---------- Scope 3: leverandører, varer og grupper ----------
+// Leverandører og varer hører til et selskab og går igen fra år til år. Kontaktstatus, dokumenter og
+// indkøbte mængder gemmes pr. rapporteringsår. Varer beregnes som en lille PCF: mængde × (faktorer pr. enhed)
+// og summeres pr. gruppe, så rapporten viser grupper i stedet for de enkelte varer.
+
+enum Scope3ContactStatus {
+  NOT_CONTACTED
+  CONTACTED
+  DATA_RECEIVED
+  NO_RESPONSE
+}
+
+model Scope3Supplier {
+  id            String    @id @default(cuid())
+  companyId     String
+  name          String
+  cvr           String?
+  country       String?
+  contactPerson String?
+  email         String?
+  phone         String?
+  note          String?
+  createdAt     DateTime  @default(now())
+  archivedAt    DateTime?
+
+  company   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contacts  Scope3SupplierContact[]
+  documents Scope3Document[]
+  items     Scope3Item[]
+
+  @@index([companyId])
+}
+
+/// Kontaktstatus for en leverandør i et rapporteringsår
+model Scope3SupplierContact {
+  id          String              @id @default(cuid())
+  supplierId  String
+  periodId    String
+  status      Scope3ContactStatus @default(NOT_CONTACTED)
+  contactedAt DateTime?
+  note        String?
+  updatedAt   DateTime            @updatedAt
+
+  supplier Scope3Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  period   ReportingPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, periodId])
+}
+
+/// Dokument fra en leverandør (fx købsoversigter). Gemmes kun til dokumentation, læses ikke af systemet.
+model Scope3Document {
+  id           String   @id @default(cuid())
+  supplierId   String
+  periodId     String
+  filename     String
+  contentType  String
+  size         Int
+  storageKey   String   @unique
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  supplier   Scope3Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  period     ReportingPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+  uploadedBy User?           @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+
+  @@index([supplierId, periodId])
+}
+
+/// Gruppe af varer, som rapporten viser i stedet for de enkelte varer. Fælles for koncernen, så samme
+/// gruppe samles på tværs af selskaber. category er GHG-protokollens Scope 3-kategori (1–15).
+model Scope3Group {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  category       Int      @default(1)
+  description    String?
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  items        Scope3Item[]
+
+  @@unique([organizationId, name])
+}
+
+/// Vare fra en leverandør. unit er den enhed, mængderne indtastes i (fx stk, kg, kr.).
+model Scope3Item {
+  id         String    @id @default(cuid())
+  supplierId String
+  groupId    String?
+  name       String
+  unit       String
+  note       String?
+  createdAt  DateTime  @default(now())
+  archivedAt DateTime?
+
+  supplier   Scope3Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  group      Scope3Group?         @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  factors    Scope3ItemFactor[]
+  quantities Scope3ItemQuantity[]
+
+  @@index([supplierId])
+  @@index([groupId])
+}
+
+/// Emissionsfaktor (ækvivalent) på en vare. amount er faktorens enheder pr. vareenhed,
+/// fx 2,5 (kg stål pr. stk). Præcis én faktor-reference er sat.
+model Scope3ItemFactor {
+  id             String   @id @default(cuid())
+  itemId         String
+  amount         Float    @default(1)
+  kkFactorId     String?
+  br18FactorId   String?
+  bcdFactorId    String?
+  customFactorId String?
+  createdAt      DateTime @default(now())
+
+  item         Scope3Item       @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kkFactor     PcfFactorKK?     @relation(fields: [kkFactorId], references: [id], onDelete: Restrict)
+  br18Factor   PcfFactorBR18?   @relation(fields: [br18FactorId], references: [id], onDelete: Restrict)
+  bcdFactor    PcfFactorBCD?    @relation(fields: [bcdFactorId], references: [id], onDelete: Restrict)
+  customFactor PcfCustomFactor? @relation(fields: [customFactorId], references: [id], onDelete: Restrict)
+
+  @@index([itemId])
+}
+
+/// Indkøbt mængde af en vare i et rapporteringsår (i varens enhed)
+model Scope3ItemQuantity {
+  id       String @id @default(cuid())
+  itemId   String
+  periodId String
+  quantity Float
+
+  item   Scope3Item      @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  period ReportingPeriod @relation(fields: [periodId], references: [id], onDelete: Cascade)
+
+  @@unique([itemId, periodId])
 }

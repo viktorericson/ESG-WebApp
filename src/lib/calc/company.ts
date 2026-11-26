@@ -5,6 +5,7 @@
 import { calcLocationEnergy, calcWaste, calcWater, type LocationEnergyResult, type WasteResult, type WaterResult } from "./location";
 import { calcScope1, type Scope1Result } from "./scope1";
 import { calcScope3, type Scope3Result } from "./scope3";
+import type { Scope3GroupTotal } from "./scope3-items";
 import { addSplit, emptySplit, totalOf, type CalcIssue, type EnergySplit, type FactorLookup } from "./types";
 
 type Row = Record<string, unknown>;
@@ -24,6 +25,8 @@ export type LocationInput = {
 export type CompanyInput = {
   modules: Partial<Record<"general" | "workforce" | "health" | "pay" | "governance" | "materials" | "scope1" | "scope3", Answers>>;
   locations: LocationInput[];
+  /** Udledning pr. varegruppe fra leverandørernes varer (Scope 3: leverandører) */
+  scope3Groups?: Scope3GroupTotal[];
 };
 
 export type LocationResult = {
@@ -120,7 +123,7 @@ export function calcCompany(input: CompanyInput, lookup: FactorLookup): CompanyR
 
   // Scope 3 (frivilligt) – kategori 3 kan beregnes fra de samme faktorer som scope 1 og 2
   const upstreamT = scope1.upstreamT + locations.reduce((s, l) => s + l.energy.upstreamT, 0);
-  const scope3 = calcScope3(m.scope3, lookup, upstreamT);
+  const scope3 = calcScope3(m.scope3, lookup, upstreamT, input.scope3Groups ?? []);
   issues.push(...scope3.issues);
   if (turnover === null) issues.push({ level: "info", message: "CO₂e-intensiteten kræver omsætningen i modul 1." });
 

@@ -4,6 +4,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { env } from "./env";
 import { exportPcf, importPcf, pcfIdRows, resolvePcfFactors, type PcfBundle } from "./pcf/transfer";
+import { exportScope3, importScope3, resolveScope3Factors, scope3Emails, scope3IdRows, type Scope3Bundle } from "./scope3/transfer";
 import { storage } from "./storage";
 import { generateToken } from "./tokens";
 
@@ -11,7 +12,8 @@ import { generateToken } from "./tokens";
  * Flytning af en hel koncern mellem to installationer (fx fra en lokal udviklingsdatabase til den
  * hostede platform): selskaber, lokationer, rapporteringsår, rapporter med tekster og billeder,
  * modulsvar med dokumentation og interne kommentarer, indsendelser, egne faktorsæt, adgange, logo, forsidefoto og farve,
- * samt PCF (stamdata, egne faktorer, procesflows og rapporteringsværdier – se pcf/transfer.ts).
+ * samt PCF (stamdata, egne faktorer, procesflows og rapporteringsværdier – se pcf/transfer.ts) og scope 3-leverandører
+ * med dokumenter, varer og varegrupper (se scope3/transfer.ts).
  *
  * Pakken er en zip med data.json og filerne. Ved import får alt nye id'er; gamle id'er, der står
  * inde i svarene (fx en lokation valgt i scope 1), oversættes til de nye.
@@ -21,9 +23,9 @@ import { generateToken } from "./tokens";
  */
 
 export const TRANSFER_FORMAT = "esg-koncern";
-/** Version 2 tilføjede PCF. Version 1-filer kan stadig importeres (uden PCF). */
-export const TRANSFER_VERSION = 2;
-const READABLE_VERSIONS = [1, 2];
+/** Version 2 tilføjede PCF, version 3 scope 3-leverandører. Ældre filer kan stadig importeres (uden de dele). */
+export const TRANSFER_VERSION = 3;
+const READABLE_VERSIONS = [1, 2, 3];
 
 type FileRef = { file: string; contentType: string };
 
@@ -89,6 +91,8 @@ type Bundle = {
   members: { email: string; name: string | null; role: string; companyId: string | null; locationId: string | null }[];
   /** PCF-modulet. Mangler i version 1. */
   pcf?: PcfBundle;
+  /** Scope 3: leverandører, dokumenter, varer og varegrupper. Mangler før version 3. */
+  scope3?: Scope3Bundle;
 };
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
@@ -219,6 +223,7 @@ export async function exportOrganization(orgId: string): Promise<{ buffer: Buffe
     })),
     members: org.memberships.map((m) => ({ email: m.user.email, name: m.user.name, role: m.role, companyId: m.companyId, locationId: m.locationId })),
     pcf,
+    scope3: await exportScope3(db, orgId, addFile),
   };
 
   for (const r of reports) {
@@ -280,6 +285,9 @@ export type TransferSummary = {
   /** PCF: produkter og procesflows (produkt × år) */
   pcfProducts: number;
   pcfFlows: number;
+  /** Scope 3: leverandører og varer */
+  scope3Suppliers: number;
+  scope3Items: number;
 };
 
 const summarize = (b: Bundle, files: number): TransferSummary => ({
@@ -293,6 +301,8 @@ const summarize = (b: Bundle, files: number): TransferSummary => ({
   members: b.members.length,
   pcfProducts: b.pcf?.products.length ?? 0,
   pcfFlows: b.pcf?.flows.length ?? 0,
+  scope3Suppliers: b.scope3?.suppliers.length ?? 0,
+  scope3Items: b.scope3?.items.length ?? 0,
 });
 
 export class TransferError extends Error {}
@@ -356,12 +366,17 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
 
   // Id'er fastlægges på forhånd, så svarene kan oversættes, og filer kan gemmes under den nye koncern
   const orgId = newId(b.organization.id);
-  for (const x of [...b.companies, ...b.locations, ...b.factorSets, ...b.periods, ...b.reports, ...(b.pcf ? pcfIdRows(b.pcf) : [])]) newId(x.id);
+  for (const x of [...b.companies, ...b.locations, ...b.factorSets, ...b.periods, ...b.reports, ...(b.pcf ? pcfIdRows(b.pcf) : []), ...(b.scope3 ? scope3IdRows(b.scope3) : [])]) newId(x.id);
 
   // PCF-faktorer fra de globale biblioteker skal findes i denne installation – tjekkes, før der gemmes noget
   const pcfFactors = b.pcf ? await resolvePcfFactors(db, b.pcf) : null;
   if (pcfFactors?.missing.length) {
     throw new TransferError(`PCF-faktorbibliotekerne i denne installation matcher ikke eksportfilen: ${pcfFactors.missing.slice(0, 5).join("; ")}${pcfFactors.missing.length > 5 ? ` (og ${pcfFactors.missing.length - 5} mere)` : ""}. Importér de samme versioner under PCF-faktorer først.`);
+  }
+
+  const scope3Factors = b.scope3 ? await resolveScope3Factors(db, b.scope3) : null;
+  if (scope3Factors?.missing.length) {
+    throw new TransferError(`Faktorbibliotekerne i denne installation matcher ikke scope 3-varerne i eksportfilen: ${scope3Factors.missing.slice(0, 5).join("; ")}${scope3Factors.missing.length > 5 ? ` (og ${scope3Factors.missing.length - 5} mere)` : ""}. Importér de samme versioner under PCF-faktorer først.`);
   }
 
   const putFile = async (ref: FileRef | null) => {
@@ -381,8 +396,10 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
     for (const r of b.reports) for (const img of r.images) imageKeys.set(img.file, (await putFile(img))!);
     const attachmentKeys = new Map<string, string>();
     for (const md of b.moduleData) for (const a of md.attachments) attachmentKeys.set(a.file, (await putFile(a))!);
+    const scope3Keys = new Map<string, string>();
+    for (const d of b.scope3?.documents ?? []) scope3Keys.set(d.file, (await putFile(d))!);
 
-    const emails = [...new Set([...b.members.map((m) => m.email), ...b.moduleData.flatMap((m) => [m.updatedBy, ...m.attachments.map((a) => a.uploadedBy)]), ...b.submissions.flatMap((s) => [s.submittedBy, s.reviewedBy]), ...(b.moduleComments ?? []).map((c) => c.author)])].filter(
+    const emails = [...new Set([...b.members.map((m) => m.email), ...b.moduleData.flatMap((m) => [m.updatedBy, ...m.attachments.map((a) => a.uploadedBy)]), ...b.submissions.flatMap((s) => [s.submittedBy, s.reviewedBy]), ...(b.moduleComments ?? []).map((c) => c.author), ...(b.scope3 ? scope3Emails(b.scope3) : [])])].filter(
       (e): e is string => !!e,
     );
     const globalSets = await db.factorSet.findMany({ where: { organizationId: null }, select: { id: true, name: true, version: true } });
@@ -539,6 +556,8 @@ export async function importOrganization(data: Buffer | Uint8Array, opts: { name
           });
         }
         if (b.pcf && pcfFactors) await importPcf(tx, b.pcf, orgId, ids, map, pcfFactors.factors);
+        // Efter PCF, så egne faktorer findes
+        if (b.scope3 && scope3Factors) await importScope3(tx, b.scope3, orgId, map, scope3Factors.factors, scope3Keys, user);
       },
       { timeout: 120_000, maxWait: 20_000 },
     );

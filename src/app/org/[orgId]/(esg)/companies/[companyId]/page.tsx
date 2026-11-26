@@ -136,6 +136,18 @@ export default async function CompanyPage({ params, searchParams }: PageProps<"/
             </section>
           )}
 
+          {canSeeData && (
+            <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold">Scope 3: leverandører og varer</h2>
+                <p className="mt-0.5 text-sm text-neutral-500">Kontaktstatus og dokumenter pr. leverandør, og udledningen fra indkøbte varer samlet i grupper.</p>
+              </div>
+              <Link href={`/org/${orgId}/companies/${companyId}/scope3${period ? `?period=${period.id}` : ""}`} className={`${buttonStyles.secondary} whitespace-nowrap py-1.5`}>
+                Åbn leverandører →
+              </Link>
+            </Card>
+          )}
+
           {/* Lokationer */}
           <Card>
             <CardHeader

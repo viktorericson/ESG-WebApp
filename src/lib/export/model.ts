@@ -504,7 +504,12 @@ export function buildExportModel(input: ExportInput) {
         totalAll: num(g.ghg.totalLocationT + s3.totalT, 2),
         categories: Object.entries(s3.byCategory)
           .sort((a, b) => Number(a[0]) - Number(b[0]))
-          .map(([c, t]) => ({ label: categoryLabel(Number(c)), value: num(t, 2) })),
+          .map(([c, t]) => ({
+            label: categoryLabel(Number(c)),
+            value: num(t, 2),
+            // Leverandørernes varer vises pr. varegruppe, ikke pr. vare
+            groups: s3.groups.filter((g) => g.category === Number(c)).map((g) => ({ label: g.name, value: num(g.tCO2e, 2) })),
+          })),
         notRelevant: s3.notRelevant.map(categoryLabel),
         notRelevantNumbers: s3.notRelevant,
         exclusionReason: s3.exclusionReason,

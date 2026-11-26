@@ -70,7 +70,7 @@ export const companyScope3: ModuleDef = {
       title: "3. Aktiviteter og beregning",
       vs: ["B3.51", "B3.52"],
       description:
-        "Registrér aktiviteterne i de relevante kategorier. Vælg en faktor fra Klimakompasset og angiv mængden i faktorens enhed, eller angiv leverandørens egen opgørelse i t CO₂e. Upload fakturaer eller leverandørdata som dokumentation.",
+        "Registrér aktiviteterne i de relevante kategorier. Vælg en faktor fra Klimakompasset og angiv mængden i faktorens enhed, eller angiv leverandørens egen opgørelse i t CO₂e. Upload fakturaer eller leverandørdata som dokumentation. Varer registreret under Scope 3: leverandører tælles med automatisk pr. varegruppe og skal ikke tastes her.",
       showIf: included,
       evidence: true,
       fields: [
@@ -123,7 +123,7 @@ export const companyScope3: ModuleDef = {
     const covered = new Set(rows.map((r) => Number(r.category)));
     if (a.autoCategory3 === "yes") covered.add(3);
     const missing = relevant.filter((c) => !covered.has(c));
-    if (missing.length) w.push({ section: "data", message: `Der er ingen aktiviteter for de relevante kategorier ${missing.join(", ")}.` });
+    if (missing.length) w.push({ section: "data", message: `Der er ingen aktiviteter for de relevante kategorier ${missing.join(", ")}. Varer fra Scope 3: leverandører tælles også med.` });
     return w;
   },
 };

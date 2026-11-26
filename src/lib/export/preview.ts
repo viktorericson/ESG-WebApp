@@ -66,7 +66,7 @@ export function buildPreviews(m: ExportModel): Previews {
       ],
     },
     scope3: m.scope3
-      ? { tables: [kv([["Scope 3 i alt (t CO₂e)", m.scope3.total], ...m.scope3.categories.map((c) => [c.label, c.value] as [string, string])])] }
+      ? { tables: [kv([["Scope 3 i alt (t CO₂e)", m.scope3.total], ...m.scope3.categories.flatMap((c) => [[c.label, c.value] as [string, string], ...c.groups.map((g) => [`   ${g.label}`, g.value] as [string, string])])])] }
       : { tables: [], omitted: "Scope 3 er ikke opgjort, så afsnittet udelades." },
     b4: {
       tables: [list(["Stof", "Mængde", "Udledt til"], m.b4.map((x) => [x.substance, x.amount, x.medium]), "Ingen udledninger")],

@@ -204,7 +204,13 @@ export function CompanyResults({
                     ["Scope 3 (værdikæden)", fmt(r.scope3.totalT, 2)],
                     ...Object.entries(r.scope3.byCategory)
                       .sort((a, b) => Number(a[0]) - Number(b[0]))
-                      .map(([c, t]) => [<span key={`s3-${c}`} className="pl-4 text-neutral-500">{categoryLabel(Number(c))}</span>, fmt(t, 2)]),
+                      .flatMap(([c, t]) => [
+                        [<span key={`s3-${c}`} className="pl-4 text-neutral-500">{categoryLabel(Number(c))}</span>, fmt(t, 2)],
+                        // Varegrupper fra leverandørernes varer
+                        ...r.scope3.groups
+                          .filter((g) => g.category === Number(c))
+                          .map((g) => [<span key={`s3g-${c}-${g.name}`} className="pl-8 text-xs text-neutral-500">{g.name}</span>, <span key={`s3gv-${c}-${g.name}`} className="text-xs text-neutral-500">{fmt(g.tCO2e, 2)}</span>]),
+                      ]),
                   ]
                 : []),
               ["Biogen CO₂ (udenfor scopes)", fmt(r.ghg.outsideScopesT, 2)],

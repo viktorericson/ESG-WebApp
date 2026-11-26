@@ -21,11 +21,12 @@ export async function deleteOrganization(orgId: string): Promise<DeletedOrganiza
   if (!org) return null;
 
   const company = { company: { organizationId: orgId } };
-  const [attachments, images] = await Promise.all([
+  const [attachments, images, scope3Docs] = await Promise.all([
     db.attachment.findMany({ where: { moduleData: company }, select: { storageKey: true } }),
     db.reportImage.findMany({ where: { report: { period: { organizationId: orgId } } }, select: { storageKey: true } }),
+    db.scope3Document.findMany({ where: { supplier: company }, select: { storageKey: true } }),
   ]);
-  const keys = [org.logoKey, org.coverKey, ...attachments.map((a) => a.storageKey), ...images.map((i) => i.storageKey)].filter((k): k is string => !!k);
+  const keys = [org.logoKey, org.coverKey, ...attachments.map((a) => a.storageKey), ...images.map((i) => i.storageKey), ...scope3Docs.map((d) => d.storageKey)].filter((k): k is string => !!k);
 
   await db.$transaction(
     async (tx) => {
@@ -40,6 +41,8 @@ export async function deleteOrganization(orgId: string): Promise<DeletedOrganiza
         },
       });
       await tx.pcfComponent.deleteMany({ where: { supplier: company } });
+      // Faktorer på scope 3-varer kan pege på koncernens egne faktorer (Restrict)
+      await tx.scope3ItemFactor.deleteMany({ where: { item: { supplier: company } } });
       await tx.pcfSite.deleteMany({ where: company });
       await tx.report.deleteMany({ where: { period: { organizationId: orgId } } });
       await tx.organization.delete({ where: { id: orgId } });

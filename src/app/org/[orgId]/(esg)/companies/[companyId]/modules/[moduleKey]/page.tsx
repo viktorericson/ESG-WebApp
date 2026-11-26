@@ -41,6 +41,21 @@ export default async function CompanyModulePage({ params, searchParams }: PagePr
     }
   }
 
+  // Scope 3: leverandørernes varer registreres på en særskilt side og indgår automatisk pr. varegruppe
+  if (moduleKey === "company.scope3") {
+    intro = (
+      <Card className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold">Leverandører og varer</h2>
+          <p className="mt-0.5 text-sm text-neutral-600">Indkøbte varer kan registreres pr. leverandør med emissionsfaktorer. De tælles med her, samlet pr. varegruppe, når scope 3 opgøres.</p>
+        </div>
+        <Link href={`${companyHref}/scope3${typeof period === "string" ? `?period=${period}` : ""}`} className="whitespace-nowrap text-sm font-medium text-brand-700 hover:underline">
+          Scope 3: leverandører →
+        </Link>
+      </Card>
+    );
+  }
+
   return (
     <ModulePage
       orgId={orgId}

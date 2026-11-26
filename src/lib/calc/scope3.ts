@@ -5,8 +5,10 @@
  *   scope 1 og 2: Klimakompassets scope 3-del af de samme faktorer (opstrøms udledning).
  * - Øvrige kategorier indtastes som aktiviteter: mængde × Klimakompasset-faktor, eller
  *   leverandørens egen opgørelse i t CO₂e, som så går forud.
+ * - Leverandørernes varer (siden Scope 3: leverandører) indgår som én linje pr. varegruppe.
  */
 import type { CalcIssue, FactorLookup } from "./types";
+import type { Scope3GroupTotal } from "./scope3-items";
 
 type Row = Record<string, unknown>;
 const n = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -31,7 +33,10 @@ export const SCOPE3_CATEGORIES: { n: number; label: string; upstream: boolean }[
 
 export const categoryLabel = (c: number) => `${c}. ${SCOPE3_CATEGORIES.find((x) => x.n === c)?.label ?? "Ukendt"}`;
 
-export type Scope3Line = { category: number; label: string; tCO2e: number; source: "factor" | "supplier" | "auto"; locationId: string | null };
+export type Scope3Line = { category: number; label: string; tCO2e: number; source: "factor" | "supplier" | "auto" | "items"; locationId: string | null };
+
+/** Udledning pr. varegruppe fra leverandørernes varer – det rapporten viser i stedet for de enkelte varer */
+export type Scope3GroupLine = { category: number; name: string; tCO2e: number };
 
 export type Scope3Result = {
   /** Selskabet opgør scope 3 */
@@ -39,6 +44,7 @@ export type Scope3Result = {
   totalT: number;
   byCategory: Record<number, number>;
   lines: Scope3Line[];
+  groups: Scope3GroupLine[];
   relevant: number[];
   notRelevant: number[];
   exclusionReason: string | null;
@@ -51,6 +57,7 @@ export const emptyScope3 = (): Scope3Result => ({
   totalT: 0,
   byCategory: {},
   lines: [],
+  groups: [],
   relevant: [],
   notRelevant: [],
   exclusionReason: null,
@@ -60,10 +67,16 @@ export const emptyScope3 = (): Scope3Result => ({
 
 /**
  * @param upstreamT opstrøms udledning fra selskabets egne brændsler og energi (scope 1 + lokationernes el og varme)
+ * @param itemGroups udledning pr. varegruppe fra leverandørernes varer
  */
-export function calcScope3(a: Row | undefined, lookup: FactorLookup, upstreamT: number): Scope3Result {
+export function calcScope3(a: Row | undefined, lookup: FactorLookup, upstreamT: number, itemGroups: Scope3GroupTotal[] = []): Scope3Result {
   const r = emptyScope3();
-  if (!a || a.includeScope3 !== "yes") return r;
+  if (!a || a.includeScope3 !== "yes") {
+    if (itemGroups.length) {
+      r.issues.push({ level: "info", message: "Der er registreret leverandørvarer, men scope 3 tælles kun med, når modul 11 (Scope 3) er sat til at opgøre scope 3." });
+    }
+    return r;
+  }
   r.included = true;
   r.relevant = SCOPE3_CATEGORIES.filter((c) => a[`cat${c.n}`] === "RELEVANT").map((c) => c.n);
   r.notRelevant = SCOPE3_CATEGORIES.filter((c) => a[`cat${c.n}`] === "NOT_RELEVANT").map((c) => c.n);
@@ -99,6 +112,11 @@ export function calcScope3(a: Row | undefined, lookup: FactorLookup, upstreamT: 
     // Klimakompassets scope 3-del; for faktorer uden opdeling bruges den samlede værdi
     const kg = f.scope3 > 0 ? f.scope3 : f.scope1 + f.scope2;
     r.lines.push({ category, label, tCO2e: (amount * kg) / 1000, source: "factor", locationId });
+  }
+
+  for (const g of itemGroups) {
+    r.lines.push({ category: g.category, label: g.name, tCO2e: g.tCO2e, source: "items", locationId: null });
+    r.groups.push({ category: g.category, name: g.name, tCO2e: g.tCO2e });
   }
 
   for (const l of r.lines) r.byCategory[l.category] = (r.byCategory[l.category] ?? 0) + l.tCO2e;

@@ -469,7 +469,7 @@ export async function fillEsgTemplate(
     const find = (sl: Slide) => tableWith(sl, "tilføjes til tabel i pkt. 33");
     const t = find(s3);
     const limit = bottomLimit(s3, t);
-    t.fillRows(1, 1, [["CO₂e-udledninger i scope 3", `${m.scope3.total} t CO₂e`], ...m.scope3.categories.map((c) => [`   ${c.label}`, `${c.value} t CO₂e`])]);
+    t.fillRows(1, 1, [["CO₂e-udledninger i scope 3", `${m.scope3.total} t CO₂e`], ...m.scope3.categories.flatMap((c) => [[`   ${c.label}`, `${c.value} t CO₂e`], ...c.groups.map((g) => [`      ${g.label}`, `${g.value} t CO₂e`])])]);
     t.set(t.rows.length - 1, 0, "Total CO₂e-udledning for scope 1, 2 og 3 (scope 2 lokationsbaseret)");
     t.set(t.rows.length - 1, 1, `${m.scope3.totalAll} t CO₂e`);
     const proto = 1;

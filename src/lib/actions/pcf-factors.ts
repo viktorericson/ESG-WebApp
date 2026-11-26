@@ -8,7 +8,8 @@ import { adminLog, requirePlatformAdmin } from "@/lib/admin";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { requirePcfAccess } from "@/lib/pcf/access";
-import { searchTerms, viewBCD, viewBR18, viewCustom, viewKK, type FactorKind, type FactorView } from "@/lib/pcf/factors";
+import type { FactorKind } from "@/lib/pcf/factors";
+import { searchFactorLibrary, searchSchema, type FactorSearch, type FactorSearchResult } from "@/lib/pcf/factor-search";
 import { PCF_SOURCES } from "@/lib/pcf/masterdata";
 import { parseDanishNumber } from "@/lib/pcf/number";
 import { fieldErrors, type ActionState } from "@/lib/validation";
@@ -33,72 +34,12 @@ export async function setCurrentPcfLibraryVersion(_prev: ActionState, fd: FormDa
 
 // ---------- Søgning ----------
 
-const searchSchema = z.object({
-  orgId: z.string().min(1),
-  kind: z.enum(["KLIMAKOMPASSET", "BR18", "BCD", "CUSTOM"]),
-  q: z.string().max(100).default(""),
-  country: z.string().max(40).optional(),
-  year: z.coerce.number().int().min(2000).max(2100).optional(),
-});
-
-export type FactorSearch = z.input<typeof searchSchema>;
 
 /** Søger i ét bibliotek (aktuel version) eller i koncernens egne faktorer. Højst 60 resultater. */
-export async function searchPcfFactors(input: FactorSearch): Promise<{ results: FactorView[]; countries: string[]; years: number[] }> {
+export async function searchPcfFactors(input: FactorSearch): Promise<FactorSearchResult> {
   const p = searchSchema.parse(input);
   await requirePcfAccess(p.orgId);
-  const terms = searchTerms(p.q);
-  const take = 60;
-  const ilike = (field: string, t: string) => ({ [field]: { contains: t, mode: "insensitive" as const } });
-
-  if (p.kind === "CUSTOM") {
-    const rows = await db.pcfCustomFactor.findMany({
-      where: { organizationId: p.orgId, AND: terms.map((t) => ({ OR: ["name", "category", "unit"].map((f) => ilike(f, t)) })) },
-      orderBy: { name: "asc" },
-      take,
-    });
-    return { results: rows.map(viewCustom), countries: [], years: [] };
-  }
-
-  const version = await db.pcfLibraryVersion.findFirst({ where: { library: p.kind, isCurrent: true } });
-  if (!version) return { results: [], countries: [], years: [] };
-
-  if (p.kind === "KLIMAKOMPASSET") {
-    const [yearsRaw, countriesRaw] = await Promise.all([
-      db.pcfFactorKK.findMany({ where: { versionId: version.id }, distinct: ["year"], select: { year: true }, orderBy: { year: "asc" } }),
-      db.pcfFactorKK.findMany({ where: { versionId: version.id }, distinct: ["country"], select: { country: true }, orderBy: { country: "asc" } }),
-    ]);
-    const years = yearsRaw.map((y) => y.year);
-    const year = p.year && years.includes(p.year) ? p.year : (years.find((y) => y === new Date().getFullYear()) ?? years.at(-1));
-    const rows = await db.pcfFactorKK.findMany({
-      where: {
-        versionId: version.id,
-        year,
-        country: p.country || "Danmark",
-        AND: terms.map((t) => ({ OR: ["key", "mainCategory", "category", "parameter1", "parameter2"].map((f) => ilike(f, t)) })),
-      },
-      orderBy: [{ mainCategory: "asc" }, { category: "asc" }, { parameter1: "asc" }, { parameter2: "asc" }],
-      take,
-    });
-    return { results: rows.map(viewKK), countries: countriesRaw.map((c) => c.country).filter(Boolean), years };
-  }
-
-  if (p.kind === "BR18") {
-    const rows = await db.pcfFactorBR18.findMany({
-      where: { versionId: version.id, AND: terms.map((t) => ({ OR: ["nameDk", "nameOrig", "code", "dataType"].map((f) => ilike(f, t)) })) },
-      orderBy: { nameDk: "asc" },
-      take,
-    });
-    return { results: rows.map(viewBR18), countries: [], years: [] };
-  }
-
-  const countriesRaw = await db.pcfFactorBCD.findMany({ where: { versionId: version.id }, distinct: ["country"], select: { country: true }, orderBy: { country: "asc" } });
-  const rows = await db.pcfFactorBCD.findMany({
-    where: { versionId: version.id, country: p.country || "DK", AND: terms.map((t) => ({ OR: ["nameDk", "nameEn", "category", "categoryDk", "code"].map((f) => ilike(f, t)) })) },
-    orderBy: { nameDk: "asc" },
-    take,
-  });
-  return { results: rows.map(viewBCD), countries: countriesRaw.map((c) => c.country), years: [] };
+  return searchFactorLibrary(p);
 }
 
 // ---------- Tildeling ----------
@@ -238,9 +179,10 @@ export async function deletePcfCustomFactor(_prev: ActionState, fd: FormData): P
   const orgId = str(fd, "orgId");
   const ctx = await requirePcfAccess(orgId);
   if (!ctx.access.managesAnyCompany) return NO_ACCESS;
-  const f = await db.pcfCustomFactor.findFirst({ where: { id: str(fd, "id"), organizationId: orgId }, include: { _count: { select: { assignments: true } } } });
+  const f = await db.pcfCustomFactor.findFirst({ where: { id: str(fd, "id"), organizationId: orgId }, include: { _count: { select: { assignments: true, scope3Uses: true } } } });
   if (!f) return { error: "Faktoren findes ikke." };
   if (f._count.assignments > 0) return { error: `"${f.name}" bruges på ${f._count.assignments} linje(r). Fjern den fra linjerne først.` };
+  if (f._count.scope3Uses > 0) return { error: `"${f.name}" bruges på ${f._count.scope3Uses} scope 3-vare(r). Fjern den fra varerne først.` };
   await db.pcfCustomFactor.delete({ where: { id: f.id } });
   await audit({ organizationId: orgId, userId: ctx.user.id, action: "pcf.customFactor.delete", entityType: "PcfCustomFactor", entityId: f.id, data: { name: f.name } });
   revalidatePath(`/org/${orgId}/pcf/factors`);

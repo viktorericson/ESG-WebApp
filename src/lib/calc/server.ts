@@ -4,6 +4,7 @@ import { db } from "../db";
 import { calcCompany, type CompanyInput, type CompanyResult } from "./company";
 import { consolidate } from "./consolidate";
 import type { FactorLookup, FactorValue } from "./types";
+import { scope3ItemGroups } from "../scope3/data";
 
 /** Faktorsættet for et rapporteringsår: årets valg, ellers det globale standardsæt */
 export const factorSetForPeriod = cache(async (periodId: string) => {
@@ -67,10 +68,11 @@ export type CompanyCalculation = {
 
 /** Beregner selskabets nøgletal for et rapporteringsår ud fra de gemte modulsvar */
 export const calculateCompany = cache(async (periodId: string, companyId: string): Promise<CompanyCalculation> => {
-  const [{ period, set }, rows, locations] = await Promise.all([
+  const [{ period, set }, rows, locations, items] = await Promise.all([
     factorSetForPeriod(periodId),
     db.moduleData.findMany({ where: { periodId, companyId, status: { not: "NOT_RELEVANT" } }, select: { moduleKey: true, locationId: true, answers: true } }),
     db.location.findMany({ where: { companyId, archivedAt: null }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
+    scope3ItemGroups(periodId, companyId),
   ]);
   const answersFor = (moduleKey: string, locationId: string | null = null) =>
     rows.find((r) => r.moduleKey === moduleKey && r.locationId === locationId)?.answers as Record<string, unknown> | undefined;
@@ -85,10 +87,12 @@ export const calculateCompany = cache(async (periodId: string, companyId: string
       waste: answersFor("location.waste", l.id),
       biodiversity: answersFor("location.biodiversity", l.id),
     })),
+    scope3Groups: items.groups,
   };
 
   const { lookup, factorYear } = set ? await loadLookup(set.id, period.year) : { lookup: (() => undefined) as FactorLookup, factorYear: null };
   const result = calcCompany(input, lookup);
+  if (result.scope3.included) result.issues.push(...items.issues);
   if (!set) result.issues.unshift({ level: "missing", message: "Der er intet faktorsæt. Importér Klimakompassets faktorer (npm run factors:import)." });
   return { result, factorSet: set ? { id: set.id, name: set.name, version: set.version } : null, factorYear };
 });

@@ -135,11 +135,7 @@ export async function exportPcf(db: Db, orgId: string): Promise<PcfBundle> {
       where: {
         OR: [{ sourceAssignmentId: { in: sourceAssignments.map((s) => s.id) } }, { componentId: { in: components.map((c) => c.id) } }, { flowLine: { flowId: { in: flowIds } } }],
       },
-      include: {
-        kkFactor: { select: { year: true, key: true, version: { select: { version: true } } } },
-        br18Factor: { select: { code: true, version: { select: { version: true } } } },
-        bcdFactor: { select: { code: true, country: true, version: { select: { version: true } } } },
-      },
+      include: factorRefInclude,
       orderBy: { createdAt: "asc" },
     }),
   ]);
@@ -160,15 +156,7 @@ export async function exportPcf(db: Db, orgId: string): Promise<PcfBundle> {
     flowLines,
     allocationKeys,
     assignments: assignments.map((a) => {
-      const factor: FactorRef | null = a.customFactorId
-        ? { custom: a.customFactorId }
-        : a.kkFactor
-          ? { library: "KLIMAKOMPASSET", version: a.kkFactor.version.version, year: a.kkFactor.year, key: a.kkFactor.key }
-          : a.br18Factor
-            ? { library: "BR18", version: a.br18Factor.version.version, code: a.br18Factor.code }
-            : a.bcdFactor
-              ? { library: "BCD", version: a.bcdFactor.version.version, country: a.bcdFactor.country, code: a.bcdFactor.code }
-              : null;
+      const factor = factorRefOf(a);
       if (!factor) throw new Error(`PCF-faktortildeling ${a.id} har ingen faktor.`);
       return json({ id: a.id, sourceAssignmentId: a.sourceAssignmentId, componentId: a.componentId, componentSource: a.componentSource, flowLineId: a.flowLineId, library: a.library, factor, note: a.note, createdAt: a.createdAt });
     }),
@@ -182,18 +170,38 @@ export async function exportPcf(db: Db, orgId: string): Promise<PcfBundle> {
 
 const libraryName: Record<string, string> = { KLIMAKOMPASSET: "Klimakompasset", BR18: "BR18", BCD: "Den Store Klimadatabase" };
 
+export type ResolvedFactor = { kkFactorId?: string; br18FactorId?: string; bcdFactorId?: string };
+
+/** Biblioteksfaktoren (eller egen faktor) på en række med kk/br18/bcd/custom-relationer → reference i pakken */
+export function factorRefOf(a: {
+  customFactorId: string | null;
+  kkFactor: { year: number; key: string; version: { version: string } } | null;
+  br18Factor: { code: string; version: { version: string } } | null;
+  bcdFactor: { code: string; country: string; version: { version: string } } | null;
+}): FactorRef | null {
+  if (a.customFactorId) return { custom: a.customFactorId };
+  if (a.kkFactor) return { library: "KLIMAKOMPASSET", version: a.kkFactor.version.version, year: a.kkFactor.year, key: a.kkFactor.key };
+  if (a.br18Factor) return { library: "BR18", version: a.br18Factor.version.version, code: a.br18Factor.code };
+  if (a.bcdFactor) return { library: "BCD", version: a.bcdFactor.version.version, country: a.bcdFactor.country, code: a.bcdFactor.code };
+  return null;
+}
+
+/** Felter til Prisma-include, så factorRefOf kan bruges */
+export const factorRefInclude = {
+  kkFactor: { select: { year: true, key: true, version: { select: { version: true } } } },
+  br18Factor: { select: { code: true, version: { select: { version: true } } } },
+  bcdFactor: { select: { code: true, country: true, version: { select: { version: true } } } },
+} as const;
+
 /**
- * Finder bibliotekfaktorerne i denne installation, før der skrives noget. Fejler med en forklaring, hvis en
- * biblioteksversion eller faktor mangler. Returnerer gammelt tildelings-id → felter til den nye tildeling.
+ * Finder bibliotekfaktorerne i denne installation, før der skrives noget. Returnerer rækkens gamle id → felter
+ * til den nye række, og en forklaring for hver biblioteksversion eller faktor, der mangler.
  */
-export async function resolvePcfFactors(
-  db: Db,
-  p: PcfBundle,
-): Promise<{ factors: Map<string, { kkFactorId?: string; br18FactorId?: string; bcdFactorId?: string }>; missing: string[] }> {
-  const factors = new Map<string, { kkFactorId?: string; br18FactorId?: string; bcdFactorId?: string }>();
+export async function resolveFactorRefs(db: Db, rows: { id: string; factor: FactorRef }[]): Promise<{ factors: Map<string, ResolvedFactor>; missing: string[] }> {
+  const factors = new Map<string, ResolvedFactor>();
   const missing = new Set<string>();
   const versions = await db.pcfLibraryVersion.findMany({ select: { id: true, library: true, version: true } });
-  for (const a of p.assignments) {
+  for (const a of rows) {
     const f = a.factor;
     if ("custom" in f) continue;
     const versionId = versions.find((v) => v.library === f.library && v.version === f.version)?.id;
@@ -218,6 +226,9 @@ export async function resolvePcfFactors(
   return { factors, missing: [...missing] };
 }
 
+/** PCF-tildelingernes bibliotekfaktorer i denne installation (se resolveFactorRefs) */
+export const resolvePcfFactors = (db: Db, p: PcfBundle) => resolveFactorRefs(db, p.assignments);
+
 /** Skriver PCF-data for den nye koncern. `map` giver nye id'er (fastlagt på forhånd med pcfIdRows). */
 export async function importPcf(
   tx: Db,
@@ -225,7 +236,7 @@ export async function importPcf(
   orgId: string,
   ids: ReadonlyMap<string, string>,
   map: (old: string | null | undefined) => string | null,
-  factors: Map<string, { kkFactorId?: string; br18FactorId?: string; bcdFactorId?: string }>,
+  factors: Map<string, ResolvedFactor>,
 ): Promise<void> {
   const m = (old: string) => map(old)!;
   type Src = Prisma.PcfSourceAssignmentCreateManyInput["source"];

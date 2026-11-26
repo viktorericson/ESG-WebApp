@@ -63,7 +63,8 @@ export function OrgImport() {
           <p>
             <span className="font-medium">{summary.name}</span>: {summary.companies} selskab(er), {summary.locations} lokationer, rapporteringsår {summary.years.join(", ") || "–"}, {summary.reports} rapporter,{" "}
             {summary.modules} modulsvar, {summary.files} filer og {summary.members} adgange
-            {summary.pcfProducts > 0 && `, samt PCF for ${summary.pcfProducts} produkt(er) med ${summary.pcfFlows} procesflow(s)`}.
+            {summary.pcfProducts > 0 && `, samt PCF for ${summary.pcfProducts} produkt(er) med ${summary.pcfFlows} procesflow(s)`}
+            {summary.scope3Suppliers > 0 && `, samt scope 3 for ${summary.scope3Suppliers} leverandør(er) med ${summary.scope3Items} vare(r)`}.
           </p>
           <div>
             <Label htmlFor="import-name">Navn på den nye koncern</Label>
