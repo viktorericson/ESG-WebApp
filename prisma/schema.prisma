@@ -1090,6 +1090,8 @@ model Scope3ItemFactor {
   id             String   @id @default(cuid())
   itemId         String
   amount         Float    @default(1)
+  /// Regnestykket brugeren skrev (fx "=((8*0,180)*18)*4"); amount er resultatet
+  amountFormula  String?
   kkFactorId     String?
   br18FactorId   String?
   bcdFactorId    String?

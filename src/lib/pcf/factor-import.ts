@@ -29,7 +29,7 @@ export const LIBRARY_INFO: Record<PcfLibrary, { description: string; sourceUrl: 
   },
 };
 
-const cellValue = (v: unknown): unknown => {
+export const cellValue = (v: unknown): unknown => {
   if (v && typeof v === "object") {
     const o = v as { result?: unknown; text?: unknown; richText?: { text: string }[]; hyperlink?: string };
     if ("result" in o) return o.result;

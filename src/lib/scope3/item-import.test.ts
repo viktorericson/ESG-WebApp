@@ -1,0 +1,85 @@
+import { describe, expect, it } from "vitest";
+import { cellNumber, columnLabels, columnLetter, guessMapping, parseCsv, planImport, type Cell, type ImportMapping } from "./item-import";
+
+const rows: Cell[][] = [
+  ["Varenummer", "Varenavn", "Enhed", "Antal", "Varegruppe"],
+  ["1001", "Bølgepapkasse 40x30", "stk", 500, "Emballage"],
+  ["1002", "Strækfilm", "kg", "1.250,5", "Emballage"],
+  ["1001", "bølgepapkasse 40x30", "stk", 250, null],
+  ["1003", "Palle", null, 10, "Transportmateriel"],
+  ["1004", null, "stk", 3, null],
+  ["1005", "Lim", "kg", "ca. 4", null],
+  [null, null, null, null, null],
+];
+
+const mapping: ImportMapping = { header: true, name: 1, unit: 2, unitDefault: "stk", quantity: 3, group: 4 };
+
+describe("guessMapping", () => {
+  it("finder kolonnerne ud fra danske overskrifter", () => {
+    expect(guessMapping(rows)).toEqual(mapping);
+  });
+
+  it("ser en første række med tal som data", () => {
+    const m = guessMapping([["Skrue", 100], ["Møtrik", 50]]);
+    expect(m.header).toBe(false);
+    expect(m.name).toBe(0);
+  });
+});
+
+describe("planImport", () => {
+  const plan = planImport(rows, mapping, [{ id: "eksisterende", name: "Strækfilm" }], [{ name: "emballage" }]);
+
+  it("lægger rækker med samme navn sammen og summerer mængden", () => {
+    const kasse = plan.lines.find((l) => l.name === "Bølgepapkasse 40x30");
+    expect(kasse).toMatchObject({ quantity: 750, unit: "stk", group: "Emballage", rows: 2, existingId: null });
+  });
+
+  it("læser danske tal og kobler eksisterende varer på navn", () => {
+    expect(plan.lines.find((l) => l.name === "Strækfilm")).toMatchObject({ quantity: 1250.5, existingId: "eksisterende" });
+  });
+
+  it("bruger standardenheden, når cellen er tom", () => {
+    expect(plan.lines.find((l) => l.name === "Palle")?.unit).toBe("stk");
+  });
+
+  it("springer rækker uden navn og med ugyldig mængde over med en begrundelse", () => {
+    expect(plan.skipped).toEqual([
+      { row: 6, reason: "Intet varenavn" },
+      { row: 7, reason: 'Mængden "ca. 4" er ikke et tal på 0 eller derover' },
+    ]);
+    expect(plan.lines).toHaveLength(3);
+  });
+
+  it("finder nye varegrupper uden at gentage eksisterende", () => {
+    expect(plan.newGroups).toEqual(["Transportmateriel"]);
+  });
+
+  it("lader mængden være tom, når der ikke er valgt en mængdekolonne", () => {
+    const p = planImport(rows, { ...mapping, quantity: null }, [], []);
+    expect(p.lines.every((l) => l.quantity === null)).toBe(true);
+  });
+});
+
+describe("hjælpere", () => {
+  it("cellNumber", () => {
+    expect(cellNumber(12)).toBe(12);
+    expect(cellNumber("1.234,50 kr.")).toBe(1234.5);
+    expect(cellNumber("")).toBeNull();
+    expect(cellNumber("abc")).toBeNaN();
+  });
+
+  it("kolonnenavne og bogstaver", () => {
+    expect(columnLetter(0)).toBe("A");
+    expect(columnLetter(26)).toBe("AA");
+    expect(columnLabels([["Navn", null]], true)).toEqual(["Navn", "Kolonne B"]);
+    expect(columnLabels([["Navn", null]], false)).toEqual(["Kolonne A", "Kolonne B"]);
+  });
+
+  it("parseCsv med semikolon, citationstegn og BOM", () => {
+    expect(parseCsv('﻿Varenavn;Antal\r\n"Kasse; stor";"1.000,5"\n\nLim;4\n')).toEqual([
+      ["Varenavn", "Antal"],
+      ["Kasse; stor", "1.000,5"],
+      ["Lim", "4"],
+    ]);
+  });
+});

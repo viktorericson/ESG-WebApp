@@ -5,6 +5,7 @@ import { PeriodSwitcher } from "@/components/module-list";
 import { FactorPicker } from "@/components/pcf/factor-picker";
 import { Scope3Documents } from "@/components/scope3/documents";
 import { ItemForm, SupplierForm } from "@/components/scope3/forms";
+import { Scope3ItemImport } from "@/components/scope3/item-import";
 import { Badge, Card, CardHeader, EmptyState, Input, Label, PageHeader, Select, Textarea } from "@/components/ui";
 import { archiveScope3Item, archiveScope3Supplier, removeScope3ItemFactor, saveScope3Contact, saveScope3ItemFactorAmount, saveScope3Quantity } from "@/lib/actions/scope3";
 import { itemKgPerUnit, UNGROUPED_LABEL } from "@/lib/calc/scope3-items";
@@ -54,7 +55,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
   const tone = SCOPE3_CONTACT_TONES[status];
 
   const rows = items.map((it) => {
-    const factors = it.factors.map((f) => ({ id: f.id, amount: f.amount, view: viewAssignment(f) }));
+    const factors = it.factors.map((f) => ({ id: f.id, amount: f.amount, formula: f.amountFormula, view: viewAssignment(f) }));
     const kgPerUnit = itemKgPerUnit(factors.map((f) => ({ amount: f.amount, kgPerUnit: f.view?.total ?? null })));
     const quantity = it.quantities[0]?.quantity ?? null;
     return { it, factors, kgPerUnit, quantity, tCO2e: quantity !== null && kgPerUnit !== null ? (quantity * kgPerUnit) / 1000 : null };
@@ -84,7 +85,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
           <Card>
             <CardHeader
               title={`Varer${period ? ` ${period.year}` : ""}`}
-              description="Hver vare beregnes som en lille PCF: årets mængde × de tilknyttede emissionsfaktorer. Angiv for hver faktor, hvor mange af faktorens enheder én vare svarer til (fx 2,5 kg stål pr. stk)."
+              description="Hver vare beregnes som en lille PCF: årets mængde × de tilknyttede emissionsfaktorer. Angiv for hver faktor, hvor mange af faktorens enheder én vare svarer til (fx 2,5 kg stål pr. stk). Start med = for at regne, fx =8*0,180*18."
             />
             {rows.length === 0 ? (
               <EmptyState>Ingen varer endnu.</EmptyState>
@@ -186,8 +187,17 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                               <ActionForm action={saveScope3ItemFactorAmount} className="flex items-center gap-2">
                                 <input type="hidden" name="orgId" value={orgId} />
                                 <input type="hidden" name="id" value={f.id} />
-                                <Input name="amount" inputMode="decimal" aria-label={`${f.view?.unit ?? "Enheder"} pr. ${it.unit}`} defaultValue={plain(f.amount)} disabled={!canEdit} className="w-24 py-1" />
+                                <Input
+                                  key={f.formula ?? f.amount}
+                                  name="amount"
+                                  aria-label={`${f.view?.unit ?? "Enheder"} pr. ${it.unit}`}
+                                  title="Tal eller regnestykke, fx =8*0,180*18"
+                                  defaultValue={f.formula ?? plain(f.amount)}
+                                  disabled={!canEdit}
+                                  className={f.formula ? "w-48 py-1 font-mono text-xs" : "w-24 py-1"}
+                                />
                                 <span className="text-xs text-neutral-600">
+                                  {f.formula && <span className="font-medium tabular-nums text-neutral-800">= {plain(f.amount)} </span>}
                                   {f.view?.unit ?? ""} pr. {it.unit}
                                 </span>
                                 {canEdit && (
@@ -236,6 +246,26 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                     </p>
                   )}
                   <ItemForm orgId={orgId} supplierId={supplierId} groups={groups} />
+                </div>
+              </details>
+            )}
+            {canEdit && period && (
+              <details className="group border-t border-neutral-200 bg-neutral-50/50">
+                <summary className="flex cursor-pointer list-none items-center gap-2 px-5 py-3 text-sm font-semibold text-brand-700 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
+                  <span aria-hidden="true" className="inline-flex size-5 items-center justify-center rounded-full border border-brand-500 text-xs leading-none transition-transform group-open:rotate-45">
+                    +
+                  </span>
+                  Importér varer fra Excel
+                </summary>
+                <div className="px-5 pb-4">
+                  <Scope3ItemImport
+                    orgId={orgId}
+                    supplierId={supplierId}
+                    periodId={period.id}
+                    year={period.year}
+                    items={items.map((i) => ({ id: i.id, name: i.name }))}
+                    groups={groups.map((g) => ({ name: g.name }))}
+                  />
                 </div>
               </details>
             )}

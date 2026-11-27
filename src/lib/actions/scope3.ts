@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireOrgAccess } from "@/lib/auth";
+import { evaluateFormula, isFormula } from "@/lib/formula";
 import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import type { FactorKind } from "@/lib/pcf/factors";
@@ -235,14 +236,22 @@ async function itemFactorAccess(orgId: string, id: string) {
   return ctx ? { ...ctx, factor: f } : null;
 }
 
-/** Faktorens enheder pr. vareenhed, fx 2,5 kg stål pr. stk */
+/** Faktorens enheder pr. vareenhed, fx 2,5 kg stål pr. stk. Starter feltet med "=", regnes det ud og regnestykket gemmes. */
 export async function saveScope3ItemFactorAmount(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const orgId = str(fd, "orgId");
   const ctx = await itemFactorAccess(orgId, str(fd, "id"));
   if (!ctx?.canEdit) return NO_ACCESS;
-  const amount = parseDanishNumber(fd.get("amount"));
-  if (amount === null || Number.isNaN(amount) || amount < 0) return { fieldErrors: { amount: "Angiv et tal på 0 eller derover" } };
-  await db.scope3ItemFactor.update({ where: { id: ctx.factor.id }, data: { amount } });
+  const raw = str(fd, "amount");
+  let amount: number | null;
+  let amountFormula: string | null = null;
+  if (isFormula(raw)) {
+    const r = evaluateFormula(raw);
+    if ("error" in r) return { fieldErrors: { amount: r.error } };
+    amount = r.value;
+    amountFormula = raw.slice(0, 200);
+  } else amount = parseDanishNumber(raw);
+  if (amount === null || Number.isNaN(amount) || amount < 0) return { fieldErrors: { amount: amountFormula ? "Regnestykket giver et negativt tal" : "Angiv et tal på 0 eller derover, eller et regnestykke som =8*0,180" } };
+  await db.scope3ItemFactor.update({ where: { id: ctx.factor.id }, data: { amount, amountFormula } });
   refresh(orgId);
   return { ok: "Gemt." };
 }

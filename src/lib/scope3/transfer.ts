@@ -30,7 +30,7 @@ export type Scope3Bundle = {
   contacts: { supplierId: string; periodId: string; status: string; contactedAt: string | null; note: string | null }[];
   documents: (FileRef & { supplierId: string; periodId: string; filename: string; size: number; uploadedBy: string | null; createdAt: string })[];
   items: { id: string; supplierId: string; groupId: string | null; name: string; unit: string; note: string | null; createdAt: string; archivedAt: string | null }[];
-  itemFactors: { id: string; itemId: string; amount: number; factor: FactorRef; createdAt: string }[];
+  itemFactors: { id: string; itemId: string; amount: number; amountFormula?: string | null; factor: FactorRef; createdAt: string }[];
   quantities: { itemId: string; periodId: string; quantity: number }[];
 };
 
@@ -92,7 +92,7 @@ export async function exportScope3(db: Db, orgId: string, addFile: (key: string,
     itemFactors: itemFactors.map((f) => {
       const factor = factorRefOf(f);
       if (!factor) throw new Error(`Scope 3-varefaktor ${f.id} har ingen faktor.`);
-      return { id: f.id, itemId: f.itemId, amount: f.amount, factor, createdAt: f.createdAt.toISOString() };
+      return { id: f.id, itemId: f.itemId, amount: f.amount, amountFormula: f.amountFormula, factor, createdAt: f.createdAt.toISOString() };
     }),
     quantities: quantities.map((q) => ({ itemId: q.itemId, periodId: q.periodId, quantity: q.quantity })),
   };
@@ -175,6 +175,7 @@ export async function importScope3(
         id: m(f.id),
         itemId: m(f.itemId),
         amount: f.amount,
+        amountFormula: f.amountFormula ?? null,
         customFactorId: "custom" in f.factor ? m(f.factor.custom) : null,
         ...factors.get(f.id),
         createdAt: new Date(f.createdAt),
