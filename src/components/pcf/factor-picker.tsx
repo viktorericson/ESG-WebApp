@@ -3,14 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { assignPcfFactor, searchPcfFactors, type PcfLine } from "@/lib/actions/pcf-factors";
-import { addScope3ItemFactor, searchScope3Factors } from "@/lib/actions/scope3";
+import { addScope3FamilyFactor, addScope3ItemFactor, searchScope3Factors } from "@/lib/actions/scope3";
 import { FACTOR_KIND_LABELS, formatFactor, type FactorKind, type FactorView } from "@/lib/pcf/factors";
 import { cx, Input, Select } from "@/components/ui";
 
 const KINDS: FactorKind[] = ["KLIMAKOMPASSET", "BR18", "BCD", "CUSTOM"];
 
-/** Hvor den valgte faktor skal knyttes: en PCF-linje eller en scope 3-vare (ESG) */
-export type FactorTarget = { line: PcfLine } | { scope3ItemId: string };
+/** Hvor den valgte faktor skal knyttes: en PCF-linje, en scope 3-vare eller en varekategori af varer (ESG) */
+export type FactorTarget = { line: PcfLine } | { scope3ItemId: string } | { scope3FamilyId: string };
 
 /**
  * Søg og vælg en emissionsfaktor til en PCF-linje eller en scope 3-vare. Bibliotekerne vises som faneblade og
@@ -20,6 +20,7 @@ export function FactorPicker({
   orgId,
   line,
   scope3ItemId,
+  scope3FamilyId,
   lineLabel,
   hint,
   year,
@@ -28,6 +29,7 @@ export function FactorPicker({
   orgId: string;
   line?: PcfLine;
   scope3ItemId?: string;
+  scope3FamilyId?: string;
   lineLabel: string;
   hint: { q: string; library: FactorKind };
   year: number;
@@ -40,7 +42,7 @@ export function FactorPicker({
       <button type="button" onClick={() => setOpen(true)} className="rounded-md px-2 py-1 text-sm font-medium text-brand-700 hover:bg-brand-50">
         + Faktor
       </button>
-      {open && <PickerDialog orgId={orgId} target={scope3ItemId ? { scope3ItemId } : { line: line! }} lineLabel={lineLabel} hint={hint} year={year} onClose={() => setOpen(false)} />}
+      {open && <PickerDialog orgId={orgId} target={scope3ItemId ? { scope3ItemId } : scope3FamilyId ? { scope3FamilyId } : { line: line! }} lineLabel={lineLabel} hint={hint} year={year} onClose={() => setOpen(false)} />}
     </>
   );
 }
@@ -57,7 +59,7 @@ function PickerDialog({ orgId, target, lineLabel, hint, year: initialYear, onClo
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState<{ ok?: string; error?: string }>({});
   const [pending, startTransition] = useTransition();
-  const isScope3 = "scope3ItemId" in target;
+  const isScope3 = !("line" in target);
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -87,7 +89,9 @@ function PickerDialog({ orgId, target, lineLabel, hint, year: initialYear, onClo
       const r =
         "scope3ItemId" in target
           ? await addScope3ItemFactor({ orgId, itemId: target.scope3ItemId, kind: f.kind, factorId: f.id })
-          : await assignPcfFactor({ orgId, line: target.line, kind: f.kind, factorId: f.id });
+          : "scope3FamilyId" in target
+            ? await addScope3FamilyFactor({ orgId, familyId: target.scope3FamilyId, kind: f.kind, factorId: f.id })
+            : await assignPcfFactor({ orgId, line: target.line, kind: f.kind, factorId: f.id });
       setMsg(r);
       if (r.ok) {
         router.refresh();

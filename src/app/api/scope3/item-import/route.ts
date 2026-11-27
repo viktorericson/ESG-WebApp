@@ -16,7 +16,7 @@ const body = z.object({
     .min(1)
     .max(MAX_IMPORT_ROWS + 1),
   mapping: z.object({
-    header: z.boolean(),
+    headerRow: z.number().int().min(0).max(50).nullable(),
     name: col,
     unit: col.nullable(),
     unitDefault: z.string().max(30),

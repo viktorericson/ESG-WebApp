@@ -34,8 +34,13 @@ export async function importLibrary(db: PrismaClient, library: PcfLibrary, wb: E
   const existing = await db.pcfLibraryVersion.findUnique({ where: { library_version: { library, version } } });
   if (existing) {
     const inVersion = { OR: [{ kkFactor: { versionId: existing.id } }, { br18Factor: { versionId: existing.id } }, { bcdFactor: { versionId: existing.id } }] };
-    const [used, usedScope3] = await Promise.all([db.pcfFactorAssignment.count({ where: inVersion }), db.scope3ItemFactor.count({ where: inVersion })]);
+    const [used, usedScope3, usedFamilies] = await Promise.all([
+      db.pcfFactorAssignment.count({ where: inVersion }),
+      db.scope3ItemFactor.count({ where: inVersion }),
+      db.scope3FamilyFactor.count({ where: inVersion }),
+    ]);
     if (used > 0) throw new Error(`Version "${version}" bruges allerede af ${used} PCF-linje(r). Importér med et nyt versionsnavn.`);
+    if (usedFamilies > 0) throw new Error(`Version "${version}" bruges allerede af ${usedFamilies} scope 3-varekategori(er). Importér med et nyt versionsnavn.`);
     if (usedScope3 > 0) throw new Error(`Version "${version}" bruges allerede af ${usedScope3} scope 3-vare(r). Importér med et nyt versionsnavn.`);
   }
 

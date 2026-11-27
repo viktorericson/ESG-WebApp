@@ -43,6 +43,7 @@ export async function deleteOrganization(orgId: string): Promise<DeletedOrganiza
       await tx.pcfComponent.deleteMany({ where: { supplier: company } });
       // Faktorer på scope 3-varer kan pege på koncernens egne faktorer (Restrict)
       await tx.scope3ItemFactor.deleteMany({ where: { item: { supplier: company } } });
+      await tx.scope3FamilyFactor.deleteMany({ where: { family: { supplier: company } } });
       await tx.pcfSite.deleteMany({ where: company });
       await tx.report.deleteMany({ where: { period: { organizationId: orgId } } });
       await tx.organization.delete({ where: { id: orgId } });

@@ -3,7 +3,7 @@ import { factorRefInclude, factorRefOf, resolveFactorRefs, type FactorRef, type 
 
 /**
  * Scope 3-delen af koncernflytningen (se org-transfer.ts): varegrupper, leverandører, kontaktstatus pr. år,
- * dokumenter, varer, faktorer på varerne og indkøbte mængder.
+ * dokumenter, varekategorier med deres faktorer, varer, faktorer på varerne og indkøbte mængder.
  *
  * Faktorer fra de globale biblioteker kobles som i PCF på bibliotek, version og nøgle. Egne faktorer ligger i
  * PCF-delen af pakken (pcf.customFactors) og får nye id'er der.
@@ -29,13 +29,16 @@ export type Scope3Bundle = {
   }[];
   contacts: { supplierId: string; periodId: string; status: string; contactedAt: string | null; note: string | null }[];
   documents: (FileRef & { supplierId: string; periodId: string; filename: string; size: number; uploadedBy: string | null; createdAt: string })[];
-  items: { id: string; supplierId: string; groupId: string | null; name: string; unit: string; note: string | null; createdAt: string; archivedAt: string | null }[];
-  itemFactors: { id: string; itemId: string; amount: number; amountFormula?: string | null; factor: FactorRef; createdAt: string }[];
+  /** Varekategorier (fra 2026-11); mangler i ældre pakker */
+  families?: { id: string; supplierId: string; name: string; createdAt: string }[];
+  familyFactors?: { id: string; familyId: string; amount: number; amountFormula: string | null; factor: FactorRef; createdAt: string }[];
+  items: { id: string; supplierId: string; groupId: string | null; familyId?: string | null; name: string; unit: string; note: string | null; createdAt: string; archivedAt: string | null }[];
+  itemFactors: { id: string; itemId: string; amount: number; amountFormula?: string | null; familyFactorId?: string | null; ownAmount?: boolean; factor: FactorRef; createdAt: string }[];
   quantities: { itemId: string; periodId: string; quantity: number }[];
 };
 
 /** Rækker med id'er, der skal have nye id'er ved import */
-export const scope3IdRows = (s: Scope3Bundle) => [...s.groups, ...s.suppliers, ...s.items, ...s.itemFactors];
+export const scope3IdRows = (s: Scope3Bundle) => [...s.groups, ...s.suppliers, ...(s.families ?? []), ...(s.familyFactors ?? []), ...s.items, ...s.itemFactors];
 
 /** E-mails på dem, der har uploadet dokumenter (brugerne findes eller oprettes ved import) */
 export const scope3Emails = (s: Scope3Bundle) => s.documents.map((d) => d.uploadedBy);
@@ -55,11 +58,18 @@ export async function exportScope3(db: Db, orgId: string, addFile: (key: string,
     db.scope3Supplier.findMany({ where: company, orderBy: { createdAt: "asc" } }),
   ]);
   const inSuppliers = { supplierId: { in: suppliers.map((s) => s.id) } };
-  const [contacts, documents, items] = await Promise.all([
+  const [contacts, documents, items, families] = await Promise.all([
     db.scope3SupplierContact.findMany({ where: inSuppliers }),
     db.scope3Document.findMany({ where: inSuppliers, include: { uploadedBy: { select: { email: true } } }, orderBy: { createdAt: "asc" } }),
     db.scope3Item.findMany({ where: inSuppliers, orderBy: { createdAt: "asc" } }),
+    db.scope3ItemFamily.findMany({ where: inSuppliers, orderBy: { createdAt: "asc" } }),
   ]);
+  const familyFactors = await db.scope3FamilyFactor.findMany({ where: { familyId: { in: families.map((f) => f.id) } }, include: factorRefInclude, orderBy: { createdAt: "asc" } });
+  const ref = (f: Parameters<typeof factorRefOf>[0] & { id: string }) => {
+    const r = factorRefOf(f);
+    if (!r) throw new Error(`Scope 3-faktor ${f.id} har ingen faktor.`);
+    return r;
+  };
   const inItems = { itemId: { in: items.map((i) => i.id) } };
   const [itemFactors, quantities] = await Promise.all([
     db.scope3ItemFactor.findMany({ where: inItems, include: factorRefInclude, orderBy: { createdAt: "asc" } }),
@@ -88,12 +98,19 @@ export async function exportScope3(db: Db, orgId: string, addFile: (key: string,
     })),
     contacts: contacts.map((c) => ({ supplierId: c.supplierId, periodId: c.periodId, status: c.status, contactedAt: iso(c.contactedAt), note: c.note })),
     documents: docs,
-    items: items.map((i) => ({ id: i.id, supplierId: i.supplierId, groupId: i.groupId, name: i.name, unit: i.unit, note: i.note, createdAt: i.createdAt.toISOString(), archivedAt: iso(i.archivedAt) })),
-    itemFactors: itemFactors.map((f) => {
-      const factor = factorRefOf(f);
-      if (!factor) throw new Error(`Scope 3-varefaktor ${f.id} har ingen faktor.`);
-      return { id: f.id, itemId: f.itemId, amount: f.amount, amountFormula: f.amountFormula, factor, createdAt: f.createdAt.toISOString() };
-    }),
+    families: families.map((f) => ({ id: f.id, supplierId: f.supplierId, name: f.name, createdAt: f.createdAt.toISOString() })),
+    familyFactors: familyFactors.map((f) => ({ id: f.id, familyId: f.familyId, amount: f.amount, amountFormula: f.amountFormula, factor: ref(f), createdAt: f.createdAt.toISOString() })),
+    items: items.map((i) => ({ id: i.id, supplierId: i.supplierId, groupId: i.groupId, familyId: i.familyId, name: i.name, unit: i.unit, note: i.note, createdAt: i.createdAt.toISOString(), archivedAt: iso(i.archivedAt) })),
+    itemFactors: itemFactors.map((f) => ({
+      id: f.id,
+      itemId: f.itemId,
+      amount: f.amount,
+      amountFormula: f.amountFormula,
+      familyFactorId: f.familyFactorId,
+      ownAmount: f.ownAmount,
+      factor: ref(f),
+      createdAt: f.createdAt.toISOString(),
+    })),
     quantities: quantities.map((q) => ({ itemId: q.itemId, periodId: q.periodId, quantity: q.quantity })),
   };
 }
@@ -103,7 +120,7 @@ export async function exportScope3(db: Db, orgId: string, addFile: (key: string,
 /* ------------------------------------------------------------------ */
 
 /** Varefaktorernes bibliotekfaktorer i denne installation – tjekkes, før der skrives noget */
-export const resolveScope3Factors = (db: Db, s: Scope3Bundle) => resolveFactorRefs(db, s.itemFactors);
+export const resolveScope3Factors = (db: Db, s: Scope3Bundle) => resolveFactorRefs(db, [...s.itemFactors, ...(s.familyFactors ?? [])]);
 
 /**
  * Skriver scope 3-data for den nye koncern. Skal køre efter PCF-delen, så egne faktorer findes.
@@ -164,9 +181,25 @@ export async function importScope3(
       })),
     });
   }
+  if (s.families?.length) {
+    await tx.scope3ItemFamily.createMany({ data: s.families.map((f) => ({ id: m(f.id), supplierId: m(f.supplierId), name: f.name, createdAt: new Date(f.createdAt) })) });
+  }
+  if (s.familyFactors?.length) {
+    await tx.scope3FamilyFactor.createMany({
+      data: s.familyFactors.map((f) => ({
+        id: m(f.id),
+        familyId: m(f.familyId),
+        amount: f.amount,
+        amountFormula: f.amountFormula,
+        customFactorId: "custom" in f.factor ? m(f.factor.custom) : null,
+        ...factors.get(f.id),
+        createdAt: new Date(f.createdAt),
+      })),
+    });
+  }
   if (s.items.length) {
     await tx.scope3Item.createMany({
-      data: s.items.map((i) => ({ id: m(i.id), supplierId: m(i.supplierId), groupId: map(i.groupId), name: i.name, unit: i.unit, note: i.note, createdAt: new Date(i.createdAt), archivedAt: date(i.archivedAt) })),
+      data: s.items.map((i) => ({ id: m(i.id), supplierId: m(i.supplierId), groupId: map(i.groupId), familyId: map(i.familyId), name: i.name, unit: i.unit, note: i.note, createdAt: new Date(i.createdAt), archivedAt: date(i.archivedAt) })),
     });
   }
   if (s.itemFactors.length) {
@@ -176,6 +209,8 @@ export async function importScope3(
         itemId: m(f.itemId),
         amount: f.amount,
         amountFormula: f.amountFormula ?? null,
+        familyFactorId: map(f.familyFactorId),
+        ownAmount: f.ownAmount ?? false,
         customFactorId: "custom" in f.factor ? m(f.factor.custom) : null,
         ...factors.get(f.id),
         createdAt: new Date(f.createdAt),

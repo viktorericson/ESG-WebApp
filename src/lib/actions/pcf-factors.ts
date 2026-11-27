@@ -179,9 +179,10 @@ export async function deletePcfCustomFactor(_prev: ActionState, fd: FormData): P
   const orgId = str(fd, "orgId");
   const ctx = await requirePcfAccess(orgId);
   if (!ctx.access.managesAnyCompany) return NO_ACCESS;
-  const f = await db.pcfCustomFactor.findFirst({ where: { id: str(fd, "id"), organizationId: orgId }, include: { _count: { select: { assignments: true, scope3Uses: true } } } });
+  const f = await db.pcfCustomFactor.findFirst({ where: { id: str(fd, "id"), organizationId: orgId }, include: { _count: { select: { assignments: true, scope3Uses: true, scope3FamilyUses: true } } } });
   if (!f) return { error: "Faktoren findes ikke." };
   if (f._count.assignments > 0) return { error: `"${f.name}" bruges på ${f._count.assignments} linje(r). Fjern den fra linjerne først.` };
+  if (f._count.scope3FamilyUses > 0) return { error: `"${f.name}" bruges på ${f._count.scope3FamilyUses} scope 3-varekategori(er). Fjern den fra dem først.` };
   if (f._count.scope3Uses > 0) return { error: `"${f.name}" bruges på ${f._count.scope3Uses} scope 3-vare(r). Fjern den fra varerne først.` };
   await db.pcfCustomFactor.delete({ where: { id: f.id } });
   await audit({ organizationId: orgId, userId: ctx.user.id, action: "pcf.customFactor.delete", entityType: "PcfCustomFactor", entityId: f.id, data: { name: f.name } });

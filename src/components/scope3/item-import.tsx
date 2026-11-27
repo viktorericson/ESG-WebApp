@@ -2,11 +2,15 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { columnLabels, guessMapping, planImport, type Cell, type ImportMapping } from "@/lib/scope3/item-import";
+import { columnLabels, firstDataRow, guessMapping, planImport, type Cell, type ImportMapping } from "@/lib/scope3/item-import";
 import { Badge, Button, Input, Label, Select } from "@/components/ui";
 
 const num = (n: number) => new Intl.NumberFormat("da-DK", { maximumFractionDigits: 6 }).format(n);
 const PREVIEW_LINES = 50;
+const rowPreview = (r: Cell[]) => {
+  const t = r.filter((c) => c !== null && c !== "").map(String).join(" · ");
+  return t.length > 70 ? `${t.slice(0, 70)}…` : t;
+};
 const n = (count: number, one: string, many: string) => `${count.toLocaleString("da-DK")} ${count === 1 ? one : many}`;
 
 type Props = {
@@ -32,7 +36,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
   const [ok, setOk] = useState<string | null>(null);
 
   const plan = useMemo(() => (file && mapping ? planImport(file.rows, mapping, items, groups) : null), [file, mapping, items, groups]);
-  const labels = useMemo(() => (file && mapping ? columnLabels(file.rows, mapping.header) : []), [file, mapping]);
+  const labels = useMemo(() => (file && mapping ? columnLabels(file.rows, mapping.headerRow) : []), [file, mapping]);
 
   function reset() {
     setFile(null);
@@ -106,7 +110,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
 
   const fresh = plan.lines.filter((l) => !l.existingId).length;
   const updated = plan.lines.length - fresh;
-  const dataRows = file.rows.length - (mapping.header ? 1 : 0);
+  const dataRows = file.rows.length - firstDataRow(mapping);
 
   return (
     <div className="space-y-4">
@@ -119,10 +123,18 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
         </Button>
       </div>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={mapping.header} onChange={(e) => set({ header: e.target.checked })} />
-        Første række er overskrifter
-      </label>
+      <div>
+        <Label htmlFor="imp-header">Overskrifter</Label>
+        <Select id="imp-header" value={mapping.headerRow === null ? "" : String(mapping.headerRow)} onChange={(e) => set({ headerRow: e.target.value === "" ? null : Number(e.target.value) })} className="mt-1">
+          <option value="">Ingen overskrifter – alle rækker er varer</option>
+          {file.rows.slice(0, 20).map((r, i) => (
+            <option key={i} value={i}>
+              Række {i + 1}: {rowPreview(r)}
+            </option>
+          ))}
+        </Select>
+        {mapping.headerRow !== null && mapping.headerRow > 0 && <p className="mt-1 text-xs text-neutral-500">Rækkerne over overskrifterne springes over.</p>}
+      </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
         <ColumnSelect labels={labels} id="imp-name" label="Varenavn" value={mapping.name} onChange={(v) => set({ name: v ?? 0 })} />

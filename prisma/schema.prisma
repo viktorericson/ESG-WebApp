@@ -744,9 +744,10 @@ model PcfFactorKK {
   outsideScopes Float   @default(0)
   source        String?
 
-  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  assignments PcfFactorAssignment[]
-  scope3Uses  Scope3ItemFactor[]
+  version          PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments      PcfFactorAssignment[]
+  scope3Uses       Scope3ItemFactor[]
+  scope3FamilyUses Scope3FamilyFactor[]
 
   @@unique([versionId, year, key])
   @@index([versionId, year, country])
@@ -771,9 +772,10 @@ model PcfFactorBR18 {
   url            String?
   comment        String?
 
-  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  assignments PcfFactorAssignment[]
-  scope3Uses  Scope3ItemFactor[]
+  version          PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments      PcfFactorAssignment[]
+  scope3Uses       Scope3ItemFactor[]
+  scope3FamilyUses Scope3FamilyFactor[]
 
   @@unique([versionId, code])
 }
@@ -796,9 +798,10 @@ model PcfFactorBCD {
   transport   Float   @default(0)
   retail      Float   @default(0)
 
-  version     PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
-  assignments PcfFactorAssignment[]
-  scope3Uses  Scope3ItemFactor[]
+  version          PcfLibraryVersion     @relation(fields: [versionId], references: [id], onDelete: Cascade)
+  assignments      PcfFactorAssignment[]
+  scope3Uses       Scope3ItemFactor[]
+  scope3FamilyUses Scope3FamilyFactor[]
 
   @@unique([versionId, country, code])
 }
@@ -817,9 +820,10 @@ model PcfCustomFactor {
   source         String?
   createdAt      DateTime @default(now())
 
-  organization Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  assignments  PcfFactorAssignment[]
-  scope3Uses   Scope3ItemFactor[]
+  organization     Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  assignments      PcfFactorAssignment[]
+  scope3Uses       Scope3ItemFactor[]
+  scope3FamilyUses Scope3FamilyFactor[]
 
   @@index([organizationId])
 }
@@ -1009,6 +1013,7 @@ model Scope3Supplier {
   contacts  Scope3SupplierContact[]
   documents Scope3Document[]
   items     Scope3Item[]
+  families  Scope3ItemFamily[]
 
   @@index([companyId])
 }
@@ -1069,6 +1074,8 @@ model Scope3Item {
   id         String    @id @default(cuid())
   supplierId String
   groupId    String?
+  /// Overkategori hos leverandøren (fx "Chips"), som varen arver emissionsfaktorer fra
+  familyId   String?
   name       String
   unit       String
   note       String?
@@ -1077,11 +1084,50 @@ model Scope3Item {
 
   supplier   Scope3Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   group      Scope3Group?         @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  family     Scope3ItemFamily?    @relation(fields: [familyId], references: [id], onDelete: SetNull)
   factors    Scope3ItemFactor[]
   quantities Scope3ItemQuantity[]
 
   @@index([supplierId])
   @@index([groupId])
+  @@index([familyId])
+}
+
+/// Overkategori for en leverandørs varer (fx "Chips" med flere smage). Faktorerne på overkategorien kopieres
+/// til varerne som tilknyttede faktorer (Scope3ItemFactor.familyFactorId), så beregningen kun ser varens faktorer.
+model Scope3ItemFamily {
+  id         String   @id @default(cuid())
+  supplierId String
+  name       String
+  createdAt  DateTime @default(now())
+
+  supplier Scope3Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  items    Scope3Item[]
+  factors  Scope3FamilyFactor[]
+
+  @@unique([supplierId, name])
+}
+
+/// Emissionsfaktor på en overkategori. amount er standardmængden pr. vare, som varerne arver.
+model Scope3FamilyFactor {
+  id             String   @id @default(cuid())
+  familyId       String
+  amount         Float    @default(1)
+  amountFormula  String?
+  kkFactorId     String?
+  br18FactorId   String?
+  bcdFactorId    String?
+  customFactorId String?
+  createdAt      DateTime @default(now())
+
+  family       Scope3ItemFamily   @relation(fields: [familyId], references: [id], onDelete: Cascade)
+  itemFactors  Scope3ItemFactor[]
+  kkFactor     PcfFactorKK?       @relation(fields: [kkFactorId], references: [id], onDelete: Restrict)
+  br18Factor   PcfFactorBR18?     @relation(fields: [br18FactorId], references: [id], onDelete: Restrict)
+  bcdFactor    PcfFactorBCD?      @relation(fields: [bcdFactorId], references: [id], onDelete: Restrict)
+  customFactor PcfCustomFactor?   @relation(fields: [customFactorId], references: [id], onDelete: Restrict)
+
+  @@index([familyId])
 }
 
 /// Emissionsfaktor (ækvivalent) på en vare. amount er faktorens enheder pr. vareenhed,
@@ -1092,17 +1138,22 @@ model Scope3ItemFactor {
   amount         Float    @default(1)
   /// Regnestykket brugeren skrev (fx "=((8*0,180)*18)*4"); amount er resultatet
   amountFormula  String?
+  /// Arvet fra overkategoriens faktor. Slettes sammen med den.
+  familyFactorId String?
+  /// Varen har sin egen mængde og følger ikke overkategoriens standardmængde
+  ownAmount      Boolean  @default(false)
   kkFactorId     String?
   br18FactorId   String?
   bcdFactorId    String?
   customFactorId String?
   createdAt      DateTime @default(now())
 
-  item         Scope3Item       @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  kkFactor     PcfFactorKK?     @relation(fields: [kkFactorId], references: [id], onDelete: Restrict)
-  br18Factor   PcfFactorBR18?   @relation(fields: [br18FactorId], references: [id], onDelete: Restrict)
-  bcdFactor    PcfFactorBCD?    @relation(fields: [bcdFactorId], references: [id], onDelete: Restrict)
-  customFactor PcfCustomFactor? @relation(fields: [customFactorId], references: [id], onDelete: Restrict)
+  familyFactor Scope3FamilyFactor? @relation(fields: [familyFactorId], references: [id], onDelete: Cascade)
+  item         Scope3Item          @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  kkFactor     PcfFactorKK?        @relation(fields: [kkFactorId], references: [id], onDelete: Restrict)
+  br18Factor   PcfFactorBR18?      @relation(fields: [br18FactorId], references: [id], onDelete: Restrict)
+  bcdFactor    PcfFactorBCD?       @relation(fields: [bcdFactorId], references: [id], onDelete: Restrict)
+  customFactor PcfCustomFactor?    @relation(fields: [customFactorId], references: [id], onDelete: Restrict)
 
   @@index([itemId])
 }

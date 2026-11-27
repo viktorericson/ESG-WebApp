@@ -12,16 +12,30 @@ const rows: Cell[][] = [
   [null, null, null, null, null],
 ];
 
-const mapping: ImportMapping = { header: true, name: 1, unit: 2, unitDefault: "stk", quantity: 3, group: 4 };
+const mapping: ImportMapping = { headerRow: 0, name: 1, unit: 2, unitDefault: "stk", quantity: 3, group: 4 };
 
 describe("guessMapping", () => {
   it("finder kolonnerne ud fra danske overskrifter", () => {
     expect(guessMapping(rows)).toEqual(mapping);
   });
 
+  it("finder overskrifterne under et rapporthoved", () => {
+    const report: Cell[][] = [
+      ["Nummer", "Navn", "Debitorfiltre", "Nummer: 50040601"],
+      ["50040601", "Vinhandel.dk ApS", "Værdipostfiltre", "Bogføringsdato: 30-09-25..30-06-26"],
+      ["Varenr.", "Beskrivelse", "Faktureret antal", "Basisenhed", "Salgsbeløb (faktisk)"],
+      ["71084945", "Bolsjer, rabarber rox 8x80g", 3, "KRT", 270.4],
+    ];
+    const m = guessMapping(report);
+    expect(m).toMatchObject({ headerRow: 2, name: 1, quantity: 2, unit: 3, group: null });
+    const plan = planImport(report, m, [], []);
+    expect(plan.lines).toEqual([expect.objectContaining({ name: "Bolsjer, rabarber rox 8x80g", unit: "KRT", quantity: 3 })]);
+    expect(plan.skipped).toEqual([]);
+  });
+
   it("ser en første række med tal som data", () => {
     const m = guessMapping([["Skrue", 100], ["Møtrik", 50]]);
-    expect(m.header).toBe(false);
+    expect(m.headerRow).toBeNull();
     expect(m.name).toBe(0);
   });
 });
@@ -71,8 +85,8 @@ describe("hjælpere", () => {
   it("kolonnenavne og bogstaver", () => {
     expect(columnLetter(0)).toBe("A");
     expect(columnLetter(26)).toBe("AA");
-    expect(columnLabels([["Navn", null]], true)).toEqual(["Navn", "Kolonne B"]);
-    expect(columnLabels([["Navn", null]], false)).toEqual(["Kolonne A", "Kolonne B"]);
+    expect(columnLabels([["Navn", null]], 0)).toEqual(["Navn", "Kolonne B"]);
+    expect(columnLabels([["Navn", null]], null)).toEqual(["Kolonne A", "Kolonne B"]);
   });
 
   it("parseCsv med semikolon, citationstegn og BOM", () => {

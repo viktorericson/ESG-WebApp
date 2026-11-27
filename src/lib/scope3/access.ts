@@ -37,3 +37,11 @@ export async function scope3ItemAccess(orgId: string, itemId: string) {
 export async function orgPeriod(orgId: string, periodId: string) {
   return db.reportingPeriod.findFirst({ where: { id: periodId, organizationId: orgId } });
 }
+
+/** Varekategorien med adgangstjek via leverandørens selskab */
+export async function scope3FamilyAccess(orgId: string, familyId: string) {
+  const family = await db.scope3ItemFamily.findUnique({ where: { id: familyId } });
+  if (!family) return null;
+  const ctx = await scope3SupplierAccess(orgId, family.supplierId);
+  return ctx ? { ...ctx, family } : null;
+}

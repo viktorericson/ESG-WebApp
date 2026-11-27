@@ -9,7 +9,8 @@ export type Cell = string | number | null;
 
 /** Kolonnevalg. Indeks er 0-baseret; null = kolonnen bruges ikke. */
 export type ImportMapping = {
-  header: boolean;
+  /** Rækken med overskrifter (0-baseret). Rækker over den (fx et rapporthoved) springes over. null = ingen overskrifter. */
+  headerRow: number | null;
   name: number;
   unit: number | null;
   /** Enhed for rækker uden enhed (eller alle rækker, hvis der ikke er valgt en enhedskolonne) */
@@ -52,12 +53,15 @@ export function cellNumber(c: Cell | undefined): number | null {
   return t === "" ? null : parseDanishNumber(t);
 }
 
-/** Overskrifterne (eller "Kolonne A", "Kolonne B" …, når første række er data) */
-export function columnLabels(rows: Cell[][], header: boolean): string[] {
+/** Første datarække (0-baseret) */
+export const firstDataRow = (m: Pick<ImportMapping, "headerRow">) => (m.headerRow === null ? 0 : m.headerRow + 1);
+
+/** Overskrifterne (eller "Kolonne A", "Kolonne B" …, når der ikke er en overskriftsrække) */
+export function columnLabels(rows: Cell[][], headerRow: number | null): string[] {
   const width = rows.reduce((w, r) => Math.max(w, r.length), 0);
   return Array.from({ length: width }, (_, i) => {
     const letter = columnLetter(i);
-    const h = header ? cellText(rows[0]?.[i]) : "";
+    const h = headerRow !== null ? cellText(rows[headerRow]?.[i]) : "";
     return h ? h : `Kolonne ${letter}`;
   });
 }
@@ -70,31 +74,39 @@ export function columnLetter(i: number): string {
 
 const GUESSES: [keyof Pick<ImportMapping, "name" | "unit" | "quantity" | "group">, RegExp][] = [
   ["name", /^(vare(navn|beskrivelse|tekst)?|navn|beskrivelse|tekst|produkt(navn)?|item|description|name)$/i],
-  ["unit", /^(enhed|enh\.?|unit|uom|måleenhed)$/i],
-  ["quantity", /^(mængde|antal|qty|quantity|indkøbt( mængde)?|købt|stk\.?)$/i],
+  ["unit", /(enhed$|^enh\.?$|^unit$|^uom$)/i],
+  ["quantity", /(mængde|antal|^qty$|quantity|^købt$|^stk\.?$)/i],
   ["group", /^(varegruppe|gruppe|kategori|group|category)$/i],
 ];
 
-/** Gæt kolonnerne ud fra overskrifterne */
+/** Hvor mange rækker fra toppen der ledes efter overskrifter (regnearksudtræk har ofte et rapporthoved) */
+const HEADER_SCAN = 20;
+
+/** Find overskriftsrækken og gæt kolonnerne ud fra overskrifterne */
 export function guessMapping(rows: Cell[][]): ImportMapping {
-  const heads = (rows[0] ?? []).map((c) => cellText(c));
-  const found = (re: RegExp) => {
-    const i = heads.findIndex((h) => re.test(h));
-    return i < 0 ? null : i;
-  };
-  const m: ImportMapping = { header: true, name: 0, unit: null, unitDefault: "stk", quantity: null, group: null };
-  for (const [field, re] of GUESSES) {
-    const i = found(re);
-    if (field === "name") m.name = i ?? 0;
-    else m[field] = i;
+  const m: ImportMapping = { headerRow: 0, name: 0, unit: null, unitDefault: "stk", quantity: null, group: null };
+  // Rækken med flest genkendte overskrifter vinder
+  let best = { row: -1, hits: 0 };
+  for (let r = 0; r < Math.min(rows.length, HEADER_SCAN); r++) {
+    const heads = (rows[r] ?? []).map((c) => (typeof c === "string" ? cellText(c) : ""));
+    const hits = GUESSES.filter(([, re]) => heads.some((h) => re.test(h))).length;
+    if (hits > best.hits) best = { row: r, hits };
   }
-  // Genkendes ingen overskrift, er første række kun overskrifter, hvis den ikke indeholder tal
-  const recognised = heads.some((h) => GUESSES.some(([, re]) => re.test(h)));
-  if (!recognised) {
-    m.header = (rows[0] ?? []).every((c) => {
+  if (best.row < 0) {
+    // Ingen genkendte overskrifter: første række er kun overskrifter, hvis den ikke indeholder tal
+    const numeric = (rows[0] ?? []).some((c) => {
       const n = cellNumber(c);
-      return n === null || Number.isNaN(n);
+      return n !== null && !Number.isNaN(n);
     });
+    m.headerRow = numeric ? null : 0;
+    return m;
+  }
+  m.headerRow = best.row;
+  const heads = (rows[best.row] ?? []).map((c) => cellText(c));
+  for (const [field, re] of GUESSES) {
+    const i = heads.findIndex((h) => re.test(h));
+    if (field === "name") m.name = i < 0 ? 0 : i;
+    else m[field] = i < 0 ? null : i;
   }
   return m;
 }
@@ -109,7 +121,7 @@ export function planImport(rows: Cell[][], m: ImportMapping, existingItems: { id
   const byName = new Map<string, ImportLine>();
   const skipped: ImportPlan["skipped"] = [];
   const newGroups = new Map<string, string>();
-  const start = m.header ? 1 : 0;
+  const start = firstDataRow(m);
 
   for (let r = start; r < rows.length; r++) {
     const row = rows[r] ?? [];
