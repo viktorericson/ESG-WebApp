@@ -14,7 +14,7 @@ import { parseDanishNumber } from "@/lib/pcf/number";
 import { orgPeriod, scope3CompanyAccess, scope3FamilyAccess, scope3ItemAccess, scope3SupplierAccess, scope3WorkspaceAccess } from "@/lib/scope3/access";
 import { WORKSPACE_NAME_MAX } from "@/lib/scope3/item-import";
 import { SCOPE3_CONTACT_STATUSES } from "@/lib/scope3/labels";
-import { resolveScope3Workspace } from "@/lib/scope3/workspaces";
+import { copyFactorsFromNamesakes, resolveScope3Workspace } from "@/lib/scope3/workspaces";
 import { fieldErrors, type ActionState } from "@/lib/validation";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -167,9 +167,10 @@ export async function saveScope3Item(_prev: ActionState, fd: FormData): Promise<
   if (!workspace) return { fieldErrors: { workspaceId: "Workspacet findes ikke." } };
   const data = { ...parsed.data, workspaceId: workspace.id };
   const it = id ? await db.scope3Item.update({ where: { id }, data }) : await db.scope3Item.create({ data: { ...data, supplierId: ctx.supplier.id } });
+  const withFactors = id ? 0 : await copyFactorsFromNamesakes(db, ctx.supplier.id, [it]);
   await audit({ organizationId: orgId, userId: ctx.user.id, action: id ? "scope3.item.update" : "scope3.item.create", entityType: "Scope3Item", entityId: it.id, data: { name: it.name } });
   refresh(orgId);
-  return { ok: id ? "Varen er gemt." : `${it.name} er tilføjet.`, id: it.id };
+  return { ok: id ? "Varen er gemt." : `${it.name} er tilføjet${withFactors ? " med faktorerne fra en vare med samme navn" : ""}.`, id: it.id };
 }
 
 export async function archiveScope3Item(_prev: ActionState, fd: FormData): Promise<ActionState> {

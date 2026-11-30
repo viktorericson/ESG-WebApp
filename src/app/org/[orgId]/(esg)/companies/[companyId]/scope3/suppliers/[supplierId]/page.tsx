@@ -107,6 +107,12 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
     ungrouped: wsRows.filter((r) => !r.it.familyId || !familyIds.has(r.it.familyId)),
   }));
   const wsOptions = workspaces.map((w) => ({ id: w.id, name: w.name }));
+  // Samme regel som copyFactorsFromNamesakes: den nyeste vare med faktorer eller varekategori vinder
+  const factorSources: Record<string, string> = {};
+  for (const it of [...items].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())) {
+    const k = it.name.trim().toLowerCase();
+    if (!(k in factorSources) && (it.factors.length > 0 || it.familyId)) factorSources[k] = workspaces.find((w) => w.id === it.workspaceId)?.name ?? "et andet workspace";
+  }
 
   const renderItem = ({ it, factors, kgPerUnit, quantity, tCO2e }: Row) => (
     <li key={it.id} data-scope3-item={it.name} className="space-y-3 px-5 py-4">
@@ -555,6 +561,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                     year={period.year}
                     workspaces={workspaces.map((w) => ({ id: w.id, name: w.name, items: items.filter((i) => i.workspaceId === w.id).map((i) => ({ id: i.id, name: i.name })) }))}
                     groups={groups.map((g) => ({ name: g.name }))}
+                    factorSources={factorSources}
                   />
                 </div>
               </details>

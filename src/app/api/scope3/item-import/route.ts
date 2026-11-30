@@ -5,7 +5,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { orgPeriod, scope3SupplierAccess } from "@/lib/scope3/access";
 import { MAX_IMPORT_ROWS, planImport, WORKSPACE_NAME_MAX } from "@/lib/scope3/item-import";
-import { resolveScope3Workspace } from "@/lib/scope3/workspaces";
+import { copyFactorsFromNamesakes, resolveScope3Workspace } from "@/lib/scope3/workspaces";
 
 const col = z.number().int().min(0).max(500);
 const body = z.object({
@@ -71,6 +71,7 @@ export async function POST(req: Request) {
           })
         : [];
       const itemId = new Map(newItems.map((i) => [key(i.name), i.id]));
+      const withFactors = await copyFactorsFromNamesakes(tx, supplierId, newItems);
 
       let quantities = plan.lines.flatMap((l) => (l.quantity === null ? [] : [{ itemId: l.existingId ?? itemId.get(key(l.name))!, periodId, quantity: l.quantity }]));
       if (duplicates === "add" && quantities.length) {
@@ -82,7 +83,7 @@ export async function POST(req: Request) {
         await tx.scope3ItemQuantity.deleteMany({ where: { periodId, itemId: { in: quantities.map((q) => q.itemId) } } });
         await tx.scope3ItemQuantity.createMany({ data: quantities });
       }
-      return { plan, workspace, created: newItems.length, updated: plan.lines.length - fresh.length };
+      return { plan, workspace, withFactors, created: newItems.length, updated: plan.lines.length - fresh.length };
     },
     { timeout: 30_000 },
   ).catch((e) => {
@@ -92,18 +93,19 @@ export async function POST(req: Request) {
 
   if (result === "empty") return NextResponse.json({ error: "Filen indeholder ingen varer, der kan importeres." }, { status: 400 });
   if (!result) return NextResponse.json({ error: "Workspacet findes ikke længere." }, { status: 400 });
-  const { plan, workspace, created, updated } = result;
+  const { plan, workspace, withFactors, created, updated } = result;
   await audit({
     organizationId: orgId,
     userId: ctx.user.id,
     action: "scope3.item.import",
     entityType: "Scope3Supplier",
     entityId: supplierId,
-    data: { year: period.year, workspace: workspace.name, duplicates, created, updated, skipped: plan.skipped.length, newGroups: plan.newGroups },
+    data: { year: period.year, workspace: workspace.name, duplicates, created, updated, withFactors, skipped: plan.skipped.length, newGroups: plan.newGroups },
   });
   revalidatePath(`/org/${orgId}`, "layout");
   const n = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
   const parts = [n(created, "ny vare", "nye varer"), `${updated} ${duplicates === "add" ? "lagt til" : "overskrevet"}`];
+  if (withFactors) parts.push(`${n(withFactors, "ny vare", "nye varer")} fik faktorer fra en vare med samme navn`);
   if (plan.newGroups.length) parts.push(n(plan.newGroups.length, "ny varegruppe", "nye varegrupper"));
   if (plan.skipped.length) parts.push(n(plan.skipped.length, "række sprunget over", "rækker sprunget over"));
   return NextResponse.json({ ok: `Importeret til ${workspace.name}: ${parts.join(", ")}.` });

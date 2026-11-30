@@ -21,13 +21,15 @@ type Props = {
   /** Leverandørens workspaces med deres varer (varer genkendes kun inden for det valgte workspace) */
   workspaces: { id: string; name: string; items: { id: string; name: string }[] }[];
   groups: { name: string }[];
+  /** Varenavne (små bogstaver) hos leverandøren, der har faktorer → workspacet, faktorerne kopieres fra */
+  factorSources: Record<string, string>;
 };
 
 /**
  * Import af varer fra et regneark: vælg fil → vælg kolonner → se, hvad der sker → importér.
  * Forhåndsvisningen bruger samme planImport som serveren.
  */
-export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces, groups }: Props) {
+export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces, groups, factorSources }: Props) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; rows: Cell[][] } | null>(null);
@@ -119,6 +121,8 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces
   }
 
   const fresh = plan.lines.filter((l) => !l.existingId).length;
+  const sourceOf = (l: (typeof plan.lines)[number]) => (l.existingId ? undefined : factorSources[l.name.trim().toLowerCase()]);
+  const withFactors = plan.lines.filter((l) => sourceOf(l) !== undefined).length;
   const updated = plan.lines.length - fresh;
   const dataRows = file.rows.length - firstDataRow(mapping);
 
@@ -201,6 +205,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces
         <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
           <Badge tone="green">{n(fresh, "ny vare", "nye varer")}</Badge>
           {updated > 0 && <Badge>{n(updated, duplicates === "add" ? "lægges til" : "overskrives", duplicates === "add" ? "lægges til" : "overskrives")}</Badge>}
+          {withFactors > 0 && <Badge tone="green">{n(withFactors, "får faktorer automatisk", "får faktorer automatisk")}</Badge>}
           {plan.skipped.length > 0 && <Badge tone="amber">{n(plan.skipped.length, "række springes over", "rækker springes over")}</Badge>}
           {plan.newGroups.length > 0 && <Badge tone="amber">{n(plan.newGroups.length, "ny varegruppe", "nye varegrupper")}</Badge>}
         </div>
@@ -228,7 +233,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces
                     <td className="px-3 py-1.5">{l.unit}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.quantity === null ? "–" : num(l.quantity)}</td>
                     <td className="px-3 py-1.5">{l.group ?? "–"}</td>
-                    <td className="px-3 py-1.5 text-xs text-neutral-500">{l.existingId ? (duplicates === "add" ? "Lægges til" : "Overskrives") : "Ny"}</td>
+                    <td className="px-3 py-1.5 text-xs text-neutral-500">{l.existingId ? (duplicates === "add" ? "Lægges til" : "Overskrives") : sourceOf(l) !== undefined ? `Ny · faktorer fra ${sourceOf(l)}` : "Ny"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -248,6 +253,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces
           Varer med samme navn i {target?.name} beholder enhed og gruppe. Mængden fra filen {duplicates === "add" ? `lægges til mængden for ${year}` : `erstatter mængden for ${year}`}.
         </p>
       )}
+      {withFactors > 0 && <p className="text-xs text-neutral-600">Nye varer, der har samme navn som en vare med faktorer i et andet workspace, får en kopi af dens faktorer og varekategori.</p>}
       {plan.skipped.length > 0 && (
         <details className="text-xs text-neutral-600">
           <summary className="cursor-pointer">Rækker der springes over</summary>
