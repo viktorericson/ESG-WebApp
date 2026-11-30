@@ -93,6 +93,11 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
   const familyIds = new Set(families.map((f) => f.id));
   const sum = (rs: Row[]) => rs.reduce((s, r) => s + (r.tCO2e ?? 0), 0);
   const count = (n: number) => (n === 1 ? "1 vare" : `${n} varer`);
+  /** Samme vare i flere workspaces tæller én gang: "5 unikke varer (10 i alt)" */
+  const uniqueCount = (rs: Row[]) => {
+    const unique = new Set(rs.map((r) => r.it.name.trim().toLowerCase())).size;
+    return unique === rs.length ? count(rs.length) : `${unique} ${unique === 1 ? "unik vare" : "unikke varer"} (${rs.length} i alt)`;
+  };
 
   // Varer, hvis workspace mangler (bør ikke ske), vises i et eget afsnit uden redigering
   const wsIds = new Set(workspaces.map((w) => w.id));
@@ -301,7 +306,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                               <span className="min-w-0 flex-1">
                                 <span className="font-semibold">{fam.name}</span>
                                 <span className="ml-2 text-xs text-neutral-500">
-                                  {count(famRows.length)} ·{" "}
+                                  {uniqueCount(famRows)} ·{" "}
                                   {famFactors.length === 0 ? <span className="text-amber-700">ingen fælles faktor</span> : famFactors.map((f) => f.view?.title ?? "Ukendt faktor").join(", ")}
                                 </span>
                                 {fam.note && <span className="mt-0.5 block truncate text-xs italic text-neutral-600 group-open/cat:hidden">Note: {fam.note}</span>}
@@ -335,7 +340,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                                   )
                                 }
                               >
-                                <p className="min-w-0 flex-1 text-xs text-neutral-500">Varekategori · bruges af {count(famRows.length)} på tværs af workspaces</p>
+                                <p className="min-w-0 flex-1 text-xs text-neutral-500">Varekategori · bruges af {uniqueCount(famRows)} på tværs af workspaces</p>
                               </EditableRow>
                               <div className="rounded-md border border-brand-100 bg-white">
                                 <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-3 py-1.5">
