@@ -40,6 +40,12 @@ function applyFilter(q: string) {
     section.hidden = w.length > 0 && hits === 0 && !famMatch;
     if (w.length > 0 && hits > 0) section.querySelector("details")?.setAttribute("open", "");
   }
+  // Workspaces uden træf skjules; dem med træf foldes ud
+  for (const ws of document.querySelectorAll<HTMLDetailsElement>("[data-scope3-workspace]")) {
+    const hits = Array.from(ws.querySelectorAll<HTMLElement>("[data-scope3-family]")).some((s) => !s.hidden && s.querySelector("[data-scope3-item]:not([hidden])"));
+    ws.hidden = w.length > 0 && !hits;
+    if (w.length > 0 && hits) ws.open = true;
+  }
   return { shown, total };
 }
 

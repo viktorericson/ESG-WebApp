@@ -39,6 +39,34 @@ export type ImportPlan = {
 };
 
 export const MAX_IMPORT_ROWS = 5000;
+export const WORKSPACE_NAME_MAX = 120;
+
+/** Hvad der sker med varer, der allerede findes i workspacet: mængden lægges til eller overskrives */
+export type DuplicateMode = "add" | "replace";
+
+/** Navn til et nyt workspace ud fra filnavnet, fx "Vinhandel Bagsværd.xlsx" → "Vinhandel Bagsværd" */
+export const workspaceNameFromFile = (filename: string) =>
+  filename
+    .replace(/\.[^.]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, WORKSPACE_NAME_MAX) || "Workspace";
+
+/** Et ledigt navn: "Navn", ellers "Navn (2)", "Navn (3)" … (uanset store/små bogstaver) */
+export function uniqueName(base: string, taken: string[]): string {
+  const used = new Set(taken.map(key));
+  if (!used.has(key(base))) return base;
+  for (let n = 2; ; n++) {
+    const candidate = `${base.slice(0, WORKSPACE_NAME_MAX - 6)} (${n})`;
+    if (!used.has(key(candidate))) return candidate;
+  }
+}
+
+/** Næste "Workspace N", der ikke er brugt */
+export function nextWorkspaceName(taken: string[]): string {
+  const used = new Set(taken.map(key));
+  for (let n = taken.length + 1; ; n++) if (!used.has(key(`Workspace ${n}`))) return `Workspace ${n}`;
+}
 const NAME_MAX = 200;
 const UNIT_MAX = 30;
 const GROUP_MAX = 120;

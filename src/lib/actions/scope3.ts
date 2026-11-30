@@ -11,8 +11,10 @@ import { db } from "@/lib/db";
 import type { FactorKind } from "@/lib/pcf/factors";
 import { searchFactorLibrary, searchSchema, type FactorSearch, type FactorSearchResult } from "@/lib/pcf/factor-search";
 import { parseDanishNumber } from "@/lib/pcf/number";
-import { orgPeriod, scope3CompanyAccess, scope3FamilyAccess, scope3ItemAccess, scope3SupplierAccess } from "@/lib/scope3/access";
+import { orgPeriod, scope3CompanyAccess, scope3FamilyAccess, scope3ItemAccess, scope3SupplierAccess, scope3WorkspaceAccess } from "@/lib/scope3/access";
+import { WORKSPACE_NAME_MAX } from "@/lib/scope3/item-import";
 import { SCOPE3_CONTACT_STATUSES } from "@/lib/scope3/labels";
+import { resolveScope3Workspace } from "@/lib/scope3/workspaces";
 import { fieldErrors, type ActionState } from "@/lib/validation";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
@@ -148,6 +150,7 @@ const itemSchema = z.object({
   unit: z.string().trim().min(1, "Angiv enhed, fx stk, kg eller kr.").max(30),
   groupId: optText,
   note: optText,
+  workspaceId: optText,
 });
 
 export async function saveScope3Item(_prev: ActionState, fd: FormData): Promise<ActionState> {
@@ -160,9 +163,10 @@ export async function saveScope3Item(_prev: ActionState, fd: FormData): Promise<
   if (parsed.data.groupId && !(await db.scope3Group.count({ where: { id: parsed.data.groupId, organizationId: orgId } }))) {
     return { fieldErrors: { groupId: "Gruppen findes ikke." } };
   }
-  const it = id
-    ? await db.scope3Item.update({ where: { id }, data: parsed.data })
-    : await db.scope3Item.create({ data: { ...parsed.data, supplierId: ctx.supplier.id } });
+  const workspace = await resolveScope3Workspace(db, ctx.supplier.id, parsed.data.workspaceId);
+  if (!workspace) return { fieldErrors: { workspaceId: "Workspacet findes ikke." } };
+  const data = { ...parsed.data, workspaceId: workspace.id };
+  const it = id ? await db.scope3Item.update({ where: { id }, data }) : await db.scope3Item.create({ data: { ...data, supplierId: ctx.supplier.id } });
   await audit({ organizationId: orgId, userId: ctx.user.id, action: id ? "scope3.item.update" : "scope3.item.create", entityType: "Scope3Item", entityId: it.id, data: { name: it.name } });
   refresh(orgId);
   return { ok: id ? "Varen er gemt." : `${it.name} er tilføjet.`, id: it.id };
@@ -193,6 +197,38 @@ export async function saveScope3Quantity(_prev: ActionState, fd: FormData): Prom
   await audit({ organizationId: orgId, userId: ctx.user.id, action: "scope3.item.quantity", entityType: "Scope3Item", entityId: ctx.item.id, data: { year: period.year, quantity } });
   refresh(orgId);
   return { ok: "Gemt." };
+}
+
+// ---------- Workspaces (fx én pr. importeret fil) ----------
+
+const workspaceSchema = z.object({ name: z.string().trim().min(1, "Angiv et navn").max(WORKSPACE_NAME_MAX) });
+
+export async function saveScope3Workspace(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const orgId = str(fd, "orgId");
+  const ctx = await scope3WorkspaceAccess(orgId, str(fd, "id"));
+  if (!ctx?.canEdit) return NO_ACCESS;
+  const parsed = workspaceSchema.safeParse(Object.fromEntries(fd));
+  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const clash = await db.scope3Workspace.findFirst({ where: { supplierId: ctx.supplier.id, name: { equals: parsed.data.name, mode: "insensitive" }, NOT: { id: ctx.workspace.id } } });
+  if (clash) return { fieldErrors: { name: "Leverandøren har allerede et workspace med det navn." } };
+  await db.scope3Workspace.update({ where: { id: ctx.workspace.id }, data: parsed.data });
+  await audit({ organizationId: orgId, userId: ctx.user.id, action: "scope3.workspace.update", entityType: "Scope3Workspace", entityId: ctx.workspace.id, data: { name: parsed.data.name } });
+  refresh(orgId);
+  return { ok: "Workspacet er gemt." };
+}
+
+/** Sletter workspacet og fjerner dets varer (som når en enkelt vare fjernes) */
+export async function deleteScope3Workspace(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const orgId = str(fd, "orgId");
+  const ctx = await scope3WorkspaceAccess(orgId, str(fd, "id"));
+  if (!ctx?.canEdit) return NO_ACCESS;
+  const [archived] = await db.$transaction([
+    db.scope3Item.updateMany({ where: { workspaceId: ctx.workspace.id, archivedAt: null }, data: { archivedAt: new Date() } }),
+    db.scope3Workspace.delete({ where: { id: ctx.workspace.id } }),
+  ]);
+  await audit({ organizationId: orgId, userId: ctx.user.id, action: "scope3.workspace.delete", entityType: "Scope3Workspace", entityId: ctx.workspace.id, data: { name: ctx.workspace.name, items: archived.count } });
+  refresh(orgId);
+  return { ok: `"${ctx.workspace.name}" er slettet${archived.count ? ` med ${archived.count === 1 ? "1 vare" : `${archived.count} varer`}` : ""}.` };
 }
 
 // ---------- Faktorer på varer ----------
@@ -335,6 +371,18 @@ export async function saveScope3Family(_prev: ActionState, fd: FormData): Promis
 }
 
 /** Slet en varekategori. Varerne beholder faktorerne som deres egne. */
+/** Begrundelse for varekategoriens faktorvalg */
+export async function saveScope3FamilyNote(_prev: ActionState, fd: FormData): Promise<ActionState> {
+  const orgId = str(fd, "orgId");
+  const ctx = await scope3FamilyAccess(orgId, str(fd, "id"));
+  if (!ctx?.canEdit) return NO_ACCESS;
+  const note = str(fd, "note").slice(0, 2000) || null;
+  await db.scope3ItemFamily.update({ where: { id: ctx.family.id }, data: { note } });
+  await audit({ organizationId: orgId, userId: ctx.user.id, action: "scope3.family.note", entityType: "Scope3ItemFamily", entityId: ctx.family.id, data: { name: ctx.family.name } });
+  refresh(orgId);
+  return { ok: "Noten er gemt." };
+}
+
 export async function deleteScope3Family(_prev: ActionState, fd: FormData): Promise<ActionState> {
   const orgId = str(fd, "orgId");
   const ctx = await scope3FamilyAccess(orgId, str(fd, "id"));

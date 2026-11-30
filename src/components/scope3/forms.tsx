@@ -91,12 +91,14 @@ export function ItemForm({
   orgId,
   supplierId,
   groups,
+  workspaces,
   item,
 }: {
   orgId: string;
   supplierId: string;
   groups: { id: string; name: string; category: number }[];
-  item?: { id: string; name: string; unit: string; groupId: string | null; note: string | null };
+  workspaces: { id: string; name: string }[];
+  item?: { id: string; name: string; unit: string; groupId: string | null; note: string | null; workspaceId: string | null };
 }) {
   const p = item?.id ?? "new-item";
   return (
@@ -104,7 +106,17 @@ export function ItemForm({
       <input type="hidden" name="orgId" value={orgId} />
       <input type="hidden" name="supplierId" value={supplierId} />
       {item && <input type="hidden" name="id" value={item.id} />}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Field id={`${p}-workspaceId`} name="workspaceId" label="Workspace">
+          <Select id={`${p}-workspaceId`} name="workspaceId" defaultValue={item?.workspaceId ?? workspaces[0]?.id ?? "new"}>
+            {workspaces.map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+            <option value="new">Nyt workspace</option>
+          </Select>
+        </Field>
         <Field id={`${p}-name`} name="name" label="Vare" required>
           <Input id={`${p}-name`} name="name" defaultValue={item?.name} placeholder="fx Bølgepapkasse 40×30" required />
         </Field>

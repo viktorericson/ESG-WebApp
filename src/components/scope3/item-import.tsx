@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
-import { columnLabels, firstDataRow, guessMapping, planImport, type Cell, type ImportMapping } from "@/lib/scope3/item-import";
+import { columnLabels, firstDataRow, guessMapping, planImport, workspaceNameFromFile, WORKSPACE_NAME_MAX, type Cell, type DuplicateMode, type ImportMapping } from "@/lib/scope3/item-import";
 import { Badge, Button, Input, Label, Select } from "@/components/ui";
 
 const num = (n: number) => new Intl.NumberFormat("da-DK", { maximumFractionDigits: 6 }).format(n);
@@ -18,7 +18,8 @@ type Props = {
   supplierId: string;
   periodId: string;
   year: number;
-  items: { id: string; name: string }[];
+  /** Leverandørens workspaces med deres varer (varer genkendes kun inden for det valgte workspace) */
+  workspaces: { id: string; name: string; items: { id: string; name: string }[] }[];
   groups: { name: string }[];
 };
 
@@ -26,7 +27,7 @@ type Props = {
  * Import af varer fra et regneark: vælg fil → vælg kolonner → se, hvad der sker → importér.
  * Forhåndsvisningen bruger samme planImport som serveren.
  */
-export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, groups }: Props) {
+export function Scope3ItemImport({ orgId, supplierId, periodId, year, workspaces, groups }: Props) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<{ name: string; rows: Cell[][] } | null>(null);
@@ -34,8 +35,14 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
+  const [workspaceId, setWorkspaceId] = useState("new");
+  const [newName, setNewName] = useState("");
+  const [duplicates, setDuplicates] = useState<DuplicateMode>("add");
 
-  const plan = useMemo(() => (file && mapping ? planImport(file.rows, mapping, items, groups) : null), [file, mapping, items, groups]);
+  // Et valgt workspace, der er slettet i mellemtiden, falder tilbage til et nyt
+  const target = workspaces.find((w) => w.id === workspaceId);
+  const items = target?.items;
+  const plan = useMemo(() => (file && mapping ? planImport(file.rows, mapping, items ?? [], groups) : null), [file, mapping, items, groups]);
   const labels = useMemo(() => (file && mapping ? columnLabels(file.rows, mapping.headerRow) : []), [file, mapping]);
 
   function reset() {
@@ -63,6 +70,9 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
     }
     setFile({ name: f.name, rows: json.rows });
     setMapping(guessMapping(json.rows));
+    // Hver ny fil starter som et nyt workspace med filens navn
+    setWorkspaceId("new");
+    setNewName(workspaceNameFromFile(f.name));
   }
 
   async function submit() {
@@ -72,7 +82,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
     const res = await fetch("/api/scope3/item-import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ orgId, supplierId, periodId, rows: file.rows, mapping }),
+      body: JSON.stringify({ orgId, supplierId, periodId, rows: file.rows, mapping, workspaceId: target ? target.id : "new", newWorkspace: newName, duplicates }),
     });
     const json = await res.json().catch(() => ({}));
     setBusy(false);
@@ -136,6 +146,46 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
         {mapping.headerRow !== null && mapping.headerRow > 0 && <p className="mt-1 text-xs text-neutral-500">Rækkerne over overskrifterne springes over.</p>}
       </div>
 
+      <div className="space-y-3 rounded-md border border-brand-100 bg-brand-50/40 p-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <Label htmlFor="imp-ws">Importér til</Label>
+            <Select id="imp-ws" value={target ? target.id : "new"} onChange={(e) => setWorkspaceId(e.target.value)} className="mt-1">
+              <option value="new">Nyt workspace</option>
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name} ({n(w.items.length, "vare", "varer")})
+                </option>
+              ))}
+            </Select>
+          </div>
+          {!target && (
+            <div>
+              <Label htmlFor="imp-ws-name">Navn på workspace</Label>
+              <Input id="imp-ws-name" value={newName} maxLength={WORKSPACE_NAME_MAX} onChange={(e) => setNewName(e.target.value)} className="mt-1" placeholder="fx Vinhandel Bagsværd 2025" />
+            </div>
+          )}
+        </div>
+        {target && (
+          <fieldset>
+            <legend className="text-sm font-medium text-neutral-800">Varer, der allerede findes i {target.name}</legend>
+            <div className="mt-1 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+              {(
+                [
+                  ["add", `Læg antal til den eksisterende mængde for ${year}`],
+                  ["replace", `Overskriv mængden for ${year}`],
+                ] as const
+              ).map(([v, label]) => (
+                <label key={v} className="flex items-center gap-2">
+                  <input type="radio" name="imp-duplicates" value={v} checked={duplicates === v} onChange={() => setDuplicates(v)} className="accent-brand-600" />
+                  {label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        )}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <ColumnSelect labels={labels} id="imp-name" label="Varenavn" value={mapping.name} onChange={(v) => set({ name: v ?? 0 })} />
         <ColumnSelect labels={labels} id="imp-qty" label={`Mængde ${year}`} value={mapping.quantity} onChange={(v) => set({ quantity: v })} optional="– ingen mængde –" />
@@ -150,7 +200,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
       <div className="rounded-md border border-neutral-200">
         <div className="flex flex-wrap items-center gap-2 border-b border-neutral-200 bg-neutral-50 px-3 py-2 text-sm">
           <Badge tone="green">{n(fresh, "ny vare", "nye varer")}</Badge>
-          <Badge>{n(updated, "opdateres", "opdateres")}</Badge>
+          {updated > 0 && <Badge>{n(updated, duplicates === "add" ? "lægges til" : "overskrives", duplicates === "add" ? "lægges til" : "overskrives")}</Badge>}
           {plan.skipped.length > 0 && <Badge tone="amber">{n(plan.skipped.length, "række springes over", "rækker springes over")}</Badge>}
           {plan.newGroups.length > 0 && <Badge tone="amber">{n(plan.newGroups.length, "ny varegruppe", "nye varegrupper")}</Badge>}
         </div>
@@ -178,7 +228,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
                     <td className="px-3 py-1.5">{l.unit}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{l.quantity === null ? "–" : num(l.quantity)}</td>
                     <td className="px-3 py-1.5">{l.group ?? "–"}</td>
-                    <td className="px-3 py-1.5 text-xs text-neutral-500">{l.existingId ? "Opdateres" : "Ny"}</td>
+                    <td className="px-3 py-1.5 text-xs text-neutral-500">{l.existingId ? (duplicates === "add" ? "Lægges til" : "Overskrives") : "Ny"}</td>
                   </tr>
                 ))}
               </tbody>
@@ -193,7 +243,11 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
           Nye varegrupper oprettes i kategori 1 (indkøbte varer og ydelser) og kan rettes på oversigten bagefter: {plan.newGroups.join(", ")}.
         </p>
       )}
-      {updated > 0 && <p className="text-xs text-neutral-600">Eksisterende varer med samme navn beholder enhed og gruppe. Mængden for {year} overskrives, hvis filen har en.</p>}
+      {updated > 0 && (
+        <p className="text-xs text-neutral-600">
+          Varer med samme navn i {target?.name} beholder enhed og gruppe. Mængden fra filen {duplicates === "add" ? `lægges til mængden for ${year}` : `erstatter mængden for ${year}`}.
+        </p>
+      )}
       {plan.skipped.length > 0 && (
         <details className="text-xs text-neutral-600">
           <summary className="cursor-pointer">Rækker der springes over</summary>
@@ -209,7 +263,7 @@ export function Scope3ItemImport({ orgId, supplierId, periodId, year, items, gro
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
-      <Button onClick={submit} disabled={busy || plan.lines.length === 0}>
+      <Button onClick={submit} disabled={busy || plan.lines.length === 0 || (!target && !newName.trim())}>
         {busy ? "Importerer…" : `Importér ${n(plan.lines.length, "vare", "varer")}`}
       </Button>
     </div>

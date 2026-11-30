@@ -45,3 +45,10 @@ export async function scope3FamilyAccess(orgId: string, familyId: string) {
   const ctx = await scope3SupplierAccess(orgId, family.supplierId);
   return ctx ? { ...ctx, family } : null;
 }
+
+export async function scope3WorkspaceAccess(orgId: string, workspaceId: string) {
+  const workspace = await db.scope3Workspace.findUnique({ where: { id: workspaceId } });
+  if (!workspace) return null;
+  const ctx = await scope3SupplierAccess(orgId, workspace.supplierId);
+  return ctx ? { ...ctx, workspace } : null;
+}

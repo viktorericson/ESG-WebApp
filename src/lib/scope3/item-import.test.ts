@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellNumber, columnLabels, columnLetter, guessMapping, parseCsv, planImport, type Cell, type ImportMapping } from "./item-import";
+import { cellNumber, columnLabels, columnLetter, guessMapping, nextWorkspaceName, parseCsv, planImport, uniqueName, workspaceNameFromFile, type Cell, type ImportMapping } from "./item-import";
 
 const rows: Cell[][] = [
   ["Varenummer", "Varenavn", "Enhed", "Antal", "Varegruppe"],
@@ -95,5 +95,19 @@ describe("hjælpere", () => {
       ["Kasse; stor", "1.000,5"],
       ["Lim", "4"],
     ]);
+  });
+});
+
+describe("workspace-navne", () => {
+  it("bruger filnavnet uden endelse", () => {
+    expect(workspaceNameFromFile("Vinhandel. dk ApS Bagsværd 30092025..30062026.xlsx")).toBe("Vinhandel. dk ApS Bagsværd 30092025..30062026");
+    expect(workspaceNameFromFile(".xlsx")).toBe("Workspace");
+  });
+
+  it("finder et ledigt navn", () => {
+    expect(uniqueName("Liste", ["Andet"])).toBe("Liste");
+    expect(uniqueName("Liste", ["liste", "Liste (2)"])).toBe("Liste (3)");
+    expect(nextWorkspaceName(["Workspace 1"])).toBe("Workspace 2");
+    expect(nextWorkspaceName(["Workspace 2", "x"])).toBe("Workspace 3");
   });
 });

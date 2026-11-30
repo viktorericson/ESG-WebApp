@@ -12,11 +12,14 @@ import {
   archiveScope3Item,
   archiveScope3Supplier,
   deleteScope3Family,
+  deleteScope3Workspace,
   removeScope3FamilyFactor,
   removeScope3ItemFactor,
   saveScope3Contact,
   saveScope3Family,
   saveScope3FamilyFactorAmount,
+  saveScope3FamilyNote,
+  saveScope3Workspace,
   saveScope3ItemFactorAmount,
   saveScope3Quantity,
 } from "@/lib/actions/scope3";
@@ -47,7 +50,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
   const base = `/org/${orgId}/companies/${companyId}/scope3`;
   const q = period ? `?period=${period.id}` : "";
 
-  const [groups, contact, documents, items, families] = await Promise.all([
+  const [groups, contact, documents, items, families, workspaces] = await Promise.all([
     db.scope3Group.findMany({ where: { organizationId: orgId }, orderBy: [{ category: "asc" }, { name: "asc" }], select: { id: true, name: true, category: true } }),
     period ? db.scope3SupplierContact.findUnique({ where: { supplierId_periodId: { supplierId, periodId: period.id } } }) : null,
     period
@@ -68,6 +71,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
       orderBy: { name: "asc" },
       include: { factors: { include: { ...itemFactorInclude, itemFactors: { where: { ownAmount: true }, select: { id: true } } }, orderBy: { createdAt: "asc" } } },
     }),
+    db.scope3Workspace.findMany({ where: { supplierId }, orderBy: { createdAt: "asc" }, select: { id: true, name: true } }),
   ]);
   const status = contact?.status ?? "NOT_CONTACTED";
   const tone = SCOPE3_CONTACT_TONES[status];
@@ -86,7 +90,23 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
     const famFactors = fam.factors.map((f) => ({ id: f.id, amount: f.amount, formula: f.amountFormula, view: viewAssignment(f), own: f.itemFactors.length }));
     return { fam, famRows, famFactors, famTotal: famRows.reduce((s, r) => s + (r.tCO2e ?? 0), 0) };
   });
-  const ungrouped = rows.filter((r) => !r.it.familyId || !families.some((f) => f.id === r.it.familyId));
+  const familyIds = new Set(families.map((f) => f.id));
+  const sum = (rs: Row[]) => rs.reduce((s, r) => s + (r.tCO2e ?? 0), 0);
+  const count = (n: number) => (n === 1 ? "1 vare" : `${n} varer`);
+
+  // Varer, hvis workspace mangler (bør ikke ske), vises i et eget afsnit uden redigering
+  const wsIds = new Set(workspaces.map((w) => w.id));
+  const orphans = rows.filter((r) => !r.it.workspaceId || !wsIds.has(r.it.workspaceId));
+  const workspaceSections = [
+    ...workspaces.map((w) => ({ ws: w as { id: string; name: string } | null, wsRows: rows.filter((r) => r.it.workspaceId === w.id) })),
+    ...(orphans.length ? [{ ws: null, wsRows: orphans }] : []),
+  ].map(({ ws, wsRows }) => ({
+    ws,
+    wsRows,
+    fams: familySections.map((fs) => ({ ...fs, rows: wsRows.filter((r) => r.it.familyId === fs.fam.id) })).filter((f) => f.rows.length > 0),
+    ungrouped: wsRows.filter((r) => !r.it.familyId || !familyIds.has(r.it.familyId)),
+  }));
+  const wsOptions = workspaces.map((w) => ({ id: w.id, name: w.name }));
 
   const renderItem = ({ it, factors, kgPerUnit, quantity, tCO2e }: Row) => (
     <li key={it.id} data-scope3-item={it.name} className="space-y-3 px-5 py-4">
@@ -95,7 +115,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
         editor={
           canEdit && (
             <div className="space-y-3 rounded-md bg-neutral-50 p-4">
-              <ItemForm orgId={orgId} supplierId={supplierId} groups={groups} item={it} />
+              <ItemForm orgId={orgId} supplierId={supplierId} groups={groups} workspaces={wsOptions} item={it} />
               <ActionForm action={archiveScope3Item} confirm={`Fjern varen "${it.name}"? Mængderne for tidligere år tælles så heller ikke med.`}>
                 <input type="hidden" name="orgId" value={orgId} />
                 <input type="hidden" name="id" value={it.id} />
@@ -254,149 +274,246 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
               title={`Varer${period ? ` ${period.year}` : ""}`}
               description="Hver vare beregnes som en lille PCF: årets mængde × de tilknyttede emissionsfaktorer. Angiv for hver faktor, hvor mange af faktorens enheder én vare svarer til (fx 2,5 kg stål pr. stk). Start med = for at regne, fx =8*0,180*18."
             />
-            {rows.length === 0 ? (
+            {rows.length === 0 && workspaces.length === 0 ? (
               <EmptyState>Ingen varer endnu.</EmptyState>
             ) : (
               <>
                 {canEdit && <FamilyBar orgId={orgId} supplierId={supplierId} families={families.map((f) => ({ id: f.id, name: f.name }))} />}
-                {familySections.map(({ fam, famRows, famFactors, famTotal }) => (
-                  <section key={fam.id} data-scope3-family={fam.name} className="border-b border-neutral-200">
-                    <div className="space-y-3 bg-brand-50/40 px-5 py-4">
-                      <EditableRow
-                        editLabel={`Redigér varekategorien ${fam.name}`}
-                        editor={
-                          canEdit && (
-                            <div className="space-y-3 rounded-md bg-white p-4">
-                              <ActionForm action={saveScope3Family} className="flex flex-wrap items-end gap-2">
+                {familySections.length > 0 && (
+                  <section aria-label="Varekategorier" className="border-b border-neutral-200">
+                    <div className="bg-neutral-50 px-5 py-2">
+                      <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Varekategorier · fælles for alle workspaces</p>
+                    </div>
+                    <ul className="divide-y divide-neutral-200">
+                      {familySections.map(({ fam, famRows, famFactors, famTotal }) => (
+                        <li key={fam.id}>
+                          <details className="group/cat">
+                            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
+                              <span aria-hidden="true" className="inline-block text-brand-700 transition-transform group-open/cat:rotate-90">
+                                ▸
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="font-semibold">{fam.name}</span>
+                                <span className="ml-2 text-xs text-neutral-500">
+                                  {count(famRows.length)} ·{" "}
+                                  {famFactors.length === 0 ? <span className="text-amber-700">ingen fælles faktor</span> : famFactors.map((f) => f.view?.title ?? "Ukendt faktor").join(", ")}
+                                </span>
+                                {fam.note && <span className="mt-0.5 block truncate text-xs italic text-neutral-600 group-open/cat:hidden">Note: {fam.note}</span>}
+                              </span>
+                              <span className="text-sm font-medium tabular-nums">{period ? `${fmt(famTotal)} t CO₂e` : ""}</span>
+                            </summary>
+                            <div className="space-y-3 bg-brand-50/40 px-5 pb-4 pt-1">
+                              <EditableRow
+                                editLabel={`Redigér varekategorien ${fam.name}`}
+                                editor={
+                                  canEdit && (
+                                    <div className="space-y-3 rounded-md bg-white p-4">
+                                      <ActionForm action={saveScope3Family} className="flex flex-wrap items-end gap-2">
+                                        <input type="hidden" name="orgId" value={orgId} />
+                                        <input type="hidden" name="id" value={fam.id} />
+                                        <div>
+                                          <Label htmlFor={`${fam.id}-name`}>Navn</Label>
+                                          <Input id={`${fam.id}-name`} name="name" defaultValue={fam.name} maxLength={120} className="mt-1 w-56" />
+                                          <FieldError name="name" />
+                                        </div>
+                                        <SubmitButton variant="secondary">Gem navn</SubmitButton>
+                                      </ActionForm>
+                                      <ActionForm action={deleteScope3Family} confirm={`Slet varekategorien "${fam.name}"? Varerne bliver liggende og beholder faktorerne som deres egne.`}>
+                                        <input type="hidden" name="orgId" value={orgId} />
+                                        <input type="hidden" name="id" value={fam.id} />
+                                        <SubmitButton variant="danger" pendingText="Sletter…">
+                                          Slet varekategori
+                                        </SubmitButton>
+                                      </ActionForm>
+                                    </div>
+                                  )
+                                }
+                              >
+                                <p className="min-w-0 flex-1 text-xs text-neutral-500">Varekategori · bruges af {count(famRows.length)} på tværs af workspaces</p>
+                              </EditableRow>
+                              <div className="rounded-md border border-brand-100 bg-white">
+                                <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-3 py-1.5">
+                                  <p className="text-xs font-medium text-neutral-600">Fælles emissionsfaktorer – gælder alle varer i {fam.name}</p>
+                                  {period && (
+                                    <FactorPicker
+                                      orgId={orgId}
+                                      scope3FamilyId={fam.id}
+                                      lineLabel={`${supplier.name} › ${fam.name} (alle varer)`}
+                                      hint={{ q: fam.name.split(/\s+/)[0] ?? "", library: "KLIMAKOMPASSET" }}
+                                      year={period.year}
+                                      disabled={!canEdit}
+                                    />
+                                  )}
+                                </div>
+                                {famFactors.length === 0 ? (
+                                  <p className="px-3 py-2 text-xs text-neutral-500">Ingen fælles faktorer endnu. Tilføj en, så får alle varerne den.</p>
+                                ) : (
+                                  <ul className="divide-y divide-neutral-100">
+                                    {famFactors.map((f) => (
+                                      <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-sm">
+                                        <div className="min-w-48 flex-1">
+                                          <p>
+                                            {f.view ? (
+                                              <>
+                                                <span className="mr-1.5 rounded bg-neutral-100 px-1 text-xs text-neutral-600">{FACTOR_KIND_SHORT[f.view.kind]}</span>
+                                                {f.view.title}
+                                              </>
+                                            ) : (
+                                              "Ukendt faktor"
+                                            )}
+                                          </p>
+                                          {f.view && (
+                                            <p className="text-xs text-neutral-500">
+                                              {formatFactor(f.view.total)} kg CO₂e/{f.view.unit}
+                                              {f.view.subtitle ? ` · ${f.view.subtitle}` : ""}
+                                            </p>
+                                          )}
+                                        </div>
+                                        <ActionForm action={saveScope3FamilyFactorAmount} className="flex items-center gap-2">
+                                          <input type="hidden" name="orgId" value={orgId} />
+                                          <input type="hidden" name="id" value={f.id} />
+                                          <Input
+                                            key={f.formula ?? f.amount}
+                                            name="amount"
+                                            aria-label={`Standard: ${f.view?.unit ?? "enheder"} pr. vare`}
+                                            title="Standardmængde pr. vare. Tal eller regnestykke, fx =8*0,080"
+                                            defaultValue={f.formula ?? plain(f.amount)}
+                                            disabled={!canEdit}
+                                            className={f.formula ? "w-48 py-1 font-mono text-xs" : "w-24 py-1"}
+                                          />
+                                          <span className="text-xs text-neutral-600">
+                                            {f.formula && <span className="font-medium tabular-nums text-neutral-800">= {plain(f.amount)} </span>}
+                                            {f.view?.unit ?? ""} pr. vare (standard)
+                                          </span>
+                                          {canEdit && (
+                                            <SubmitButton variant="ghost" className="px-2 py-1 text-xs">
+                                              Gem
+                                            </SubmitButton>
+                                          )}
+                                          <FieldError name="amount" />
+                                        </ActionForm>
+                                        {f.own > 0 && <span className="text-xs text-neutral-500">{f.own === 1 ? "1 vare har egen mængde" : `${f.own} varer har egen mængde`}</span>}
+                                        {canEdit && (
+                                          <ActionForm action={removeScope3FamilyFactor} confirm={`Fjern faktoren fra ${fam.name} og alle dens varer?`}>
+                                            <input type="hidden" name="orgId" value={orgId} />
+                                            <input type="hidden" name="id" value={f.id} />
+                                            <SubmitButton variant="ghost" pendingText="…" className="px-2 py-1 text-xs text-neutral-500 hover:text-red-600" aria-label={`Fjern faktoren fra ${fam.name}`}>
+                                              Fjern
+                                            </SubmitButton>
+                                          </ActionForm>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                              <ActionForm action={saveScope3FamilyNote} className="space-y-1.5">
                                 <input type="hidden" name="orgId" value={orgId} />
                                 <input type="hidden" name="id" value={fam.id} />
+                                <Label htmlFor={`${fam.id}-note`} className="text-xs text-neutral-600">
+                                  Note – hvorfor er faktoren valgt?
+                                </Label>
+                                <Textarea
+                                  id={`${fam.id}-note`}
+                                  name="note"
+                                  rows={2}
+                                  maxLength={2000}
+                                  defaultValue={fam.note ?? ""}
+                                  disabled={!canEdit}
+                                  className="bg-white text-sm"
+                                  placeholder="fx Der findes ingen faktor for bolsjer, så faktoren for karameller er brugt, fordi de har næsten samme indhold af sukker og glukosesirup."
+                                />
+                                {canEdit && (
+                                  <SubmitButton variant="secondary" className="py-1.5" pendingText="Gemmer…">
+                                    Gem note
+                                  </SubmitButton>
+                                )}
+                              </ActionForm>
+                            </div>
+                          </details>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {workspaceSections.map(({ ws, wsRows, fams, ungrouped }) => (
+                  <details key={ws?.id ?? "orphans"} open data-scope3-workspace className="group/ws border-b border-neutral-200">
+                    <summary className="flex cursor-pointer list-none items-center gap-3 bg-neutral-100/70 px-5 py-3 hover:bg-neutral-100 [&::-webkit-details-marker]:hidden">
+                      <span aria-hidden="true" className="inline-block text-brand-700 transition-transform group-open/ws:rotate-90">
+                        ▸
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="font-semibold">{ws?.name ?? "Uden workspace"}</span>
+                        <span className="ml-2 text-xs text-neutral-500">Workspace · {count(wsRows.length)}</span>
+                      </span>
+                      <span className="text-sm font-medium tabular-nums">{period ? `${fmt(sum(wsRows))} t CO₂e` : ""}</span>
+                    </summary>
+                    {ws && canEdit && (
+                      <div className="border-t border-neutral-200 px-5 py-2">
+                        <EditableRow
+                          editLabel={`Redigér workspacet ${ws.name}`}
+                          editor={
+                            <div className="space-y-3 rounded-md bg-neutral-50 p-4">
+                              <ActionForm action={saveScope3Workspace} className="flex flex-wrap items-end gap-2">
+                                <input type="hidden" name="orgId" value={orgId} />
+                                <input type="hidden" name="id" value={ws.id} />
                                 <div>
-                                  <Label htmlFor={`${fam.id}-name`}>Navn</Label>
-                                  <Input id={`${fam.id}-name`} name="name" defaultValue={fam.name} maxLength={120} className="mt-1 w-56" />
+                                  <Label htmlFor={`${ws.id}-name`}>Navn</Label>
+                                  <Input id={`${ws.id}-name`} name="name" defaultValue={ws.name} maxLength={120} className="mt-1 w-72" />
                                   <FieldError name="name" />
                                 </div>
                                 <SubmitButton variant="secondary">Gem navn</SubmitButton>
                               </ActionForm>
-                              <ActionForm action={deleteScope3Family} confirm={`Slet varekategorien "${fam.name}"? Varerne bliver liggende og beholder faktorerne som deres egne.`}>
+                              <ActionForm action={deleteScope3Workspace} confirm={`Slet workspacet "${ws.name}" og ${count(wsRows.length)} i det? Mængderne tælles så ikke længere med.`}>
                                 <input type="hidden" name="orgId" value={orgId} />
-                                <input type="hidden" name="id" value={fam.id} />
+                                <input type="hidden" name="id" value={ws.id} />
                                 <SubmitButton variant="danger" pendingText="Sletter…">
-                                  Slet varekategori
+                                  Slet workspace og varer
                                 </SubmitButton>
                               </ActionForm>
                             </div>
-                          )
-                        }
-                      >
-                        {canEdit && famRows.length > 0 && <SectionCheckbox itemIds={famRows.map((r) => r.it.id)} label={`Markér alle varer i ${fam.name}`} />}
-                        <div className="min-w-0 flex-1">
-                          <p className="font-semibold">{fam.name}</p>
-                          <p className="text-xs text-neutral-500">Varekategori · {famRows.length === 1 ? "1 vare" : `${famRows.length} varer`}</p>
-                        </div>
-                        <p className="text-right text-sm font-medium tabular-nums">{period ? `${fmt(famTotal)} t CO₂e` : ""}</p>
-                      </EditableRow>
-                      <div className="rounded-md border border-brand-100 bg-white">
-                        <div className="flex items-center justify-between border-b border-neutral-200 bg-neutral-50 px-3 py-1.5">
-                          <p className="text-xs font-medium text-neutral-600">Fælles emissionsfaktorer – gælder alle varer i {fam.name}</p>
-                          {period && (
-                            <FactorPicker
-                              orgId={orgId}
-                              scope3FamilyId={fam.id}
-                              lineLabel={`${supplier.name} › ${fam.name} (alle varer)`}
-                              hint={{ q: fam.name.split(/\s+/)[0] ?? "", library: "KLIMAKOMPASSET" }}
-                              year={period.year}
-                              disabled={!canEdit}
-                            />
-                          )}
-                        </div>
-                        {famFactors.length === 0 ? (
-                          <p className="px-3 py-2 text-xs text-neutral-500">Ingen fælles faktorer endnu. Tilføj en, så får alle varerne den.</p>
-                        ) : (
-                          <ul className="divide-y divide-neutral-100">
-                            {famFactors.map((f) => (
-                              <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2 text-sm">
-                                <div className="min-w-48 flex-1">
-                                  <p>
-                                    {f.view ? (
-                                      <>
-                                        <span className="mr-1.5 rounded bg-neutral-100 px-1 text-xs text-neutral-600">{FACTOR_KIND_SHORT[f.view.kind]}</span>
-                                        {f.view.title}
-                                      </>
-                                    ) : (
-                                      "Ukendt faktor"
-                                    )}
-                                  </p>
-                                  {f.view && (
-                                    <p className="text-xs text-neutral-500">
-                                      {formatFactor(f.view.total)} kg CO₂e/{f.view.unit}
-                                      {f.view.subtitle ? ` · ${f.view.subtitle}` : ""}
-                                    </p>
-                                  )}
-                                </div>
-                                <ActionForm action={saveScope3FamilyFactorAmount} className="flex items-center gap-2">
-                                  <input type="hidden" name="orgId" value={orgId} />
-                                  <input type="hidden" name="id" value={f.id} />
-                                  <Input
-                                    key={f.formula ?? f.amount}
-                                    name="amount"
-                                    aria-label={`Standard: ${f.view?.unit ?? "enheder"} pr. vare`}
-                                    title="Standardmængde pr. vare. Tal eller regnestykke, fx =8*0,080"
-                                    defaultValue={f.formula ?? plain(f.amount)}
-                                    disabled={!canEdit}
-                                    className={f.formula ? "w-48 py-1 font-mono text-xs" : "w-24 py-1"}
-                                  />
-                                  <span className="text-xs text-neutral-600">
-                                    {f.formula && <span className="font-medium tabular-nums text-neutral-800">= {plain(f.amount)} </span>}
-                                    {f.view?.unit ?? ""} pr. vare (standard)
-                                  </span>
-                                  {canEdit && (
-                                    <SubmitButton variant="ghost" className="px-2 py-1 text-xs">
-                                      Gem
-                                    </SubmitButton>
-                                  )}
-                                  <FieldError name="amount" />
-                                </ActionForm>
-                                {f.own > 0 && <span className="text-xs text-neutral-500">{f.own === 1 ? "1 vare har egen mængde" : `${f.own} varer har egen mængde`}</span>}
-                                {canEdit && (
-                                  <ActionForm action={removeScope3FamilyFactor} confirm={`Fjern faktoren fra ${fam.name} og alle dens varer?`}>
-                                    <input type="hidden" name="orgId" value={orgId} />
-                                    <input type="hidden" name="id" value={f.id} />
-                                    <SubmitButton variant="ghost" pendingText="…" className="px-2 py-1 text-xs text-neutral-500 hover:text-red-600" aria-label={`Fjern faktoren fra ${fam.name}`}>
-                                      Fjern
-                                    </SubmitButton>
-                                  </ActionForm>
-                                )}
-                              </li>
-                            ))}
-                          </ul>
+                          }
+                        >
+                          {wsRows.length > 0 && <SectionCheckbox itemIds={wsRows.map((r) => r.it.id)} label={`Markér alle varer i ${ws.name}`} />}
+                          <p className="min-w-0 flex-1 text-xs text-neutral-500">{wsRows.length === 0 ? "Ingen varer i workspacet." : "Omdøb eller slet workspacet med blyanten."}</p>
+                        </EditableRow>
+                      </div>
+                    )}
+                    {fams.map(({ fam, famFactors, rows: famRows }) => (
+                      <section key={fam.id} data-scope3-family={fam.name} className="border-t border-neutral-200">
+                        <details className="group/fam">
+                          <summary className="flex cursor-pointer list-none items-center gap-3 bg-brand-50/40 px-5 py-2.5 hover:bg-brand-50 [&::-webkit-details-marker]:hidden">
+                            {canEdit && <SectionCheckbox itemIds={famRows.map((r) => r.it.id)} label={`Markér alle varer i ${fam.name}`} />}
+                            <span aria-hidden="true" className="inline-block text-brand-700 transition-transform group-open/fam:rotate-90">
+                              ▸
+                            </span>
+                            <span className="min-w-0 flex-1 text-sm">
+                              <span className="font-medium">{fam.name}</span>
+                              <span className="ml-2 text-xs text-neutral-500">
+                                Varekategori · {count(famRows.length)}
+                                {famFactors.length > 0 ? ` · ${famFactors.map((f) => f.view?.title ?? "Ukendt faktor").join(", ")}` : ""}
+                              </span>
+                              {fam.note && <span className="mt-0.5 block text-xs italic text-neutral-600">Note: {fam.note}</span>}
+                            </span>
+                            <span className="text-sm tabular-nums">{period ? `${fmt(sum(famRows))} t CO₂e` : ""}</span>
+                          </summary>
+                          <ul className="divide-y divide-neutral-200 border-l-4 border-t border-brand-200 border-t-neutral-200">{famRows.map(renderItem)}</ul>
+                        </details>
+                      </section>
+                    ))}
+                    {ungrouped.length > 0 && (
+                      <section data-scope3-family="" className="border-t border-neutral-200">
+                        {fams.length > 0 && (
+                          <div className="flex items-center gap-3 bg-neutral-50 px-5 py-2">
+                            {canEdit && <SectionCheckbox itemIds={ungrouped.map((r) => r.it.id)} label={`Markér alle varer uden varekategori i ${ws?.name ?? "afsnittet"}`} />}
+                            <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Uden varekategori</p>
+                          </div>
                         )}
-                      </div>
-                    </div>
-                    {famRows.length > 0 && (
-                      <details className="group/fam">
-                        <summary className="flex cursor-pointer list-none items-center gap-2 border-t border-neutral-200 px-5 py-2 text-sm font-medium text-brand-700 hover:bg-neutral-50 [&::-webkit-details-marker]:hidden">
-                          <span aria-hidden="true" className="inline-block transition-transform group-open/fam:rotate-90">
-                            ▸
-                          </span>
-                          <span className="group-open/fam:hidden">Vis {famRows.length === 1 ? "1 vare" : `${famRows.length} varer`}</span>
-                          <span className="hidden group-open/fam:inline">Skjul varerne</span>
-                        </summary>
-                        <ul className="divide-y divide-neutral-200 border-l-4 border-t border-brand-200 border-t-neutral-200">{famRows.map(renderItem)}</ul>
-                      </details>
+                        <ul className="divide-y divide-neutral-200">{ungrouped.map(renderItem)}</ul>
+                      </section>
                     )}
-                  </section>
+                  </details>
                 ))}
-                {ungrouped.length > 0 && (
-                  <section data-scope3-family="">
-                    {families.length > 0 && (
-                      <div className="flex items-center gap-3 bg-neutral-50 px-5 py-2">
-                        {canEdit && <SectionCheckbox itemIds={ungrouped.map((r) => r.it.id)} label="Markér alle varer uden varekategori" />}
-                        <p className="text-xs font-medium uppercase tracking-wide text-neutral-500">Uden varekategori</p>
-                      </div>
-                    )}
-                    <ul className="divide-y divide-neutral-200">{ungrouped.map(renderItem)}</ul>
-                  </section>
-                )}
               </>
             )}
             {rows.length > 0 && period && (
@@ -418,7 +535,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                       Tip: opret varegrupper på <Link href={`${base}${q}`} className="underline underline-offset-2">oversigten</Link>, så rapporten viser grupper som fx “Emballage”.
                     </p>
                   )}
-                  <ItemForm orgId={orgId} supplierId={supplierId} groups={groups} />
+                  <ItemForm orgId={orgId} supplierId={supplierId} groups={groups} workspaces={wsOptions} />
                 </div>
               </details>
             )}
@@ -436,7 +553,7 @@ export default async function Scope3SupplierPage({ params, searchParams }: PageP
                     supplierId={supplierId}
                     periodId={period.id}
                     year={period.year}
-                    items={items.map((i) => ({ id: i.id, name: i.name }))}
+                    workspaces={workspaces.map((w) => ({ id: w.id, name: w.name, items: items.filter((i) => i.workspaceId === w.id).map((i) => ({ id: i.id, name: i.name })) }))}
                     groups={groups.map((g) => ({ name: g.name }))}
                   />
                 </div>

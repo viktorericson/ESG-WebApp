@@ -1009,11 +1009,12 @@ model Scope3Supplier {
   createdAt     DateTime  @default(now())
   archivedAt    DateTime?
 
-  company   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  contacts  Scope3SupplierContact[]
-  documents Scope3Document[]
-  items     Scope3Item[]
-  families  Scope3ItemFamily[]
+  company    Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contacts   Scope3SupplierContact[]
+  documents  Scope3Document[]
+  items      Scope3Item[]
+  families   Scope3ItemFamily[]
+  workspaces Scope3Workspace[]
 
   @@index([companyId])
 }
@@ -1071,26 +1072,44 @@ model Scope3Group {
 
 /// Vare fra en leverandør. unit er den enhed, mængderne indtastes i (fx stk, kg, kr.).
 model Scope3Item {
-  id         String    @id @default(cuid())
-  supplierId String
-  groupId    String?
+  id          String    @id @default(cuid())
+  supplierId  String
+  groupId     String?
   /// Overkategori hos leverandøren (fx "Chips"), som varen arver emissionsfaktorer fra
-  familyId   String?
-  name       String
-  unit       String
-  note       String?
-  createdAt  DateTime  @default(now())
-  archivedAt DateTime?
+  familyId    String?
+  /// Workspace hos leverandøren (fx én pr. importeret fil)
+  workspaceId String?
+  name        String
+  unit        String
+  note        String?
+  createdAt   DateTime  @default(now())
+  archivedAt  DateTime?
 
   supplier   Scope3Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
   group      Scope3Group?         @relation(fields: [groupId], references: [id], onDelete: SetNull)
   family     Scope3ItemFamily?    @relation(fields: [familyId], references: [id], onDelete: SetNull)
+  workspace  Scope3Workspace?     @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   factors    Scope3ItemFactor[]
   quantities Scope3ItemQuantity[]
 
   @@index([supplierId])
   @@index([groupId])
   @@index([familyId])
+  @@index([workspaceId])
+}
+
+/// Et workspace hos en leverandør: en samling varer, typisk én importeret fil (fx "Vinhandel Bagsværd 2025").
+/// Varekategorierne er fælles for alle leverandørens workspaces.
+model Scope3Workspace {
+  id         String   @id @default(cuid())
+  supplierId String
+  name       String
+  createdAt  DateTime @default(now())
+
+  supplier Scope3Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  items    Scope3Item[]
+
+  @@unique([supplierId, name])
 }
 
 /// Overkategori for en leverandørs varer (fx "Chips" med flere smage). Faktorerne på overkategorien kopieres
@@ -1099,6 +1118,8 @@ model Scope3ItemFamily {
   id         String   @id @default(cuid())
   supplierId String
   name       String
+  /// Begrundelse for faktorvalget, fx "Ingen faktor for bolsjer, karamel er brugt"
+  note       String?
   createdAt  DateTime @default(now())
 
   supplier Scope3Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
